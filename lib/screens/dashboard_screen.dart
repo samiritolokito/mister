@@ -1,7 +1,10 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import '../main.dart';
+
+import '../core/api_service.dart';
+import '../core/app_state.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -12,6 +15,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   Map<String, dynamic>? data;
   bool loading = true;
+  String? error;
 
   @override
   void initState() {
@@ -20,9 +24,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _load() async {
-    final r = await context.read<AppState>().api.get('/api/dashboard');
-    if (r.statusCode == 200) data = jsonDecode(r.body);
-    setState(() => loading = false);
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final r = await context.read<AppState>().api.get('/api/dashboard');
+      final decoded = jsonDecode(r.body);
+      if (mounted) {
+        setState(() {
+          data = decoded is Map<String, dynamic>
+              ? decoded
+              : <String, dynamic>{};
+          loading = false;
+        });
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        await context.read<AppState>().expire();
+        return;
+      }
+      setState(() {
+        error = e.message;
+        loading = false;
+      });
+    } on FormatException {
+      if (mounted) {
+        setState(() {
+          error = 'Respuesta no válida del servidor';
+          loading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -44,9 +78,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (error != null)
+                    Text(error!, style: const TextStyle(color: Colors.red)),
                   Text('OTs por estado: ${data?['workOrdersByStatus']}'),
                   Text('Despachos hoy: ${data?['dispatchesToday']}'),
-                  Text('Alertas stock: ${(data?['stockAlerts'] as List?)?.length ?? 0}'),
+                  Text(
+                    'Alertas stock: ${(data?['stockAlerts'] as List?)?.length ?? 0}',
+                  ),
                 ],
               ),
             ),

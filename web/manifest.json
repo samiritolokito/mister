@@ -1,11 +1,11 @@
 {
-    "name": "mister",
-    "short_name": "mister",
+    "name": "Mister",
+    "short_name": "Mister",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Mister: el tercero entre la brigada y Almacén.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

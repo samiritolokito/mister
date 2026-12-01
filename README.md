@@ -1,17 +1,281 @@
-# mister
+# Mister
 
-A new Flutter project.
+Aplicación Flutter de **Mister**: el **tercero** entre la **brigada** y **Almacén**.
+Paquete `mister` v`1.0.0+1`. Interfaz en **español**. Un solo proyecto Flutter para todas las plataformas.
 
-## Getting Started
+## Nombre y rol
 
-This project is a starting point for a Flutter application.
+**Mister = «el Tercero»** del diagrama de Almacén + capa nueva entre brigada y almacén.
 
-A few resources to get you started if this is your first Flutter project:
+```
+Brigada ──solicitud de materiales (archivo/QR)──▶ Mister ──(OT origen Mister|Almacén)──▶ asignación
+                                                     │ concilia con Almacén (inventario read-only)
+                                                     │ estado de asignación originado por Mister y Almacén
+                                                     ▼
+Brigada ──notifica recepción (archivo/QR/manual)─▶ Mister ──▶ CIERRE inmutable (append-only + SHA-256)
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Decisiones fijadas (ver `docs/PLAN_MISTER.md`, §1):
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- **La OT puede originarse en Mister o en Almacén**; Mister la normaliza (`origen`). No asume autoridad única.
+- **Mister no es autoridad de inventario**; Almacén lo es. Inventario **read-only**.
+- Brigada → Mister: **archivo / QR** (offline, estilo `.mibrigada`).
+- Conciliación con Almacén: `GET /api/inventory/stock`, compara **disponible = stock − reservas**.
+- Sin stock suficiente: **reservar parcial + dejar resto pendiente**.
+- **Cierre solo si la brigada notifica recepción** (no exige confirmación extra de Almacén).
+- **Cierre inmutable:** append-only, sin editar/borrar; **hash chain SHA-256**; correcciones = nuevo evento, nunca mutación.
+- **Cantidades enteras en milésimas** (`cantidadMilli`, etc.); dinero entero en centavos; **nunca `double`**.
+- Brigada: **store propio de Mister + sync** con `/api/brigades` de Almacén.
+
+## Arquitectura
+
+### App Flutter (estado actual del código)
+
+**Un solo proyecto Flutter** para todas las plataformas, con **un único `lib/main.dart`** (no hay `main_mobile`/`main_desktop`):
+
+```
+lib/
+├── main.dart                  # MisterApp + Root (composición; sin lógica HTTP)
+├── core/
+│   ├── api_service.dart       # ApiService HTTP + ApiException: get/post/put/delete, timeout, URL normalizada
+│   ├── auth_service.dart      # login/logout/restoreSession/me/rol (T1.2)
+│   ├── app_state.dart         # AppState (sesión + repositorios cableados)
+│   ├── almacen_client.dart    # AlmacenClient read-only de Almacén + renovación 401 (T1.3)
+│   ├── inventario_repository.dart  # cache read-only + sync de inventario (INV.2)
+│   ├── brigada_repository.dart     # store propio de brigadas + sync (BR.2)
+│   ├── conciliacion.dart      # conciliación pura completo|parcial|sin_stock (INV.4)
+│   └── formato.dart           # milésimas int → texto (sin double)
+├── models/
+│   ├── inventario_item.dart   # espejo read-only de Almacén (INV.1)
+│   └── brigada.dart           # Brigada (BR.1)
+├── screens/
+│   ├── login_screen.dart      # login: Servidor + Usuario + Clave → POST /api/auth/login
+│   ├── dashboard_screen.dart  # dashboard: GET /api/dashboard
+│   ├── inventario_screen.dart # lista, búsqueda, alertas, refresh (INV.3)
+│   ├── brigadas_screen.dart   # lista, detalle, CRUD local, sync (BR.3)
+│   └── cuenta_screen.dart     # sesión, servidor, cerrar sesión
+├── server/
+│   ├── db.dart                # SQLite WAL + FK + BEGIN IMMEDIATE (BE.1)
+│   └── mister_server.dart     # shelf + shelf_router; GET /health (BE.1)
+└── widgets/
+    └── app_shell.dart         # responsive: NavigationBar (móvil) / NavigationRail (escritorio)
+assets/sql/001_mister_schema.sql  # esquema 001 (infraestructura; dominio en BE.2)
+bin/mister_server.dart         # entrypoint del servidor fuera de la app (supuesto B)
+test/                          # 170 tests: core/, models, repositories, screens, server
+```
+
+- **Estado:** `AppState` (`ChangeNotifier` vía `provider`) vive en `lib/core/app_state.dart`; `init()` restaura
+  sesión (`restoreSession` + `GET /api/me`), `login(url, user, pass)`, `logout()` y `expire()` (401). `Root`
+  decide login/dashboard; `main.dart` solo compone.
+- **HTTP:** `ApiService` (`package:http`): `get/post/put/delete`, `timeout`, **`ApiException` tipada**
+  (`statusCode`, `code`, `message`, `details`), `baseUrl` normalizada, `postLogout`, `clear()` limpia
+  `base_url`+`token`. Claves en prefs: `base_url`, `token` (nunca la clave).
+- **Almacén (read-only):** `AlmacenClient` (`stock`, `movements`, `brigades`, `dashboard`, `health`, `me`) con
+  `credentialsProvider` para renovar el token y **reintentar una vez en 401**; no escribe inventario.
+- **Tema:** Material 3, `colorSchemeSeed` indigo, `uses-material-design`; imports ya migrados a
+  `package:material_ui/material_ui.dart` (**T0.1** hecho).
+
+### Arquitectura objetivo (parcial: MVP de lectura ya implementado)
+
+**Backend propio de Mister** (no es solo cliente de Almacén), supuesto (A) del plan:
+
+- **Servidor embebido `shelf` + SQLite WAL** (mismo patrón que Almacén), esquema `mister`, `BEGIN IMMEDIATE`, `PRAGMA foreign_keys`. **BE.1 hecho.** `MisterDatabase` + `MisterServer` con `GET /health`; `bin/mister_server.dart` para el supuesto (B).
+- **Append-only + no borrado** (triggers) para `audit_events`, `recepcion`, `cierre`; inmutabilidad de `CERRADA`. **BE.2**
+- **`MisterAuditService`**: hash chain SHA-256 canónico, `verifyChain`, evento por operación, transacción con documento. **BE.3**
+- **API Mister**: `GET/POST` solicitudes, OT, asignaciones, recepción, `GET timeline`, `GET /api/audit/verify`. **BE.4**
+- **Cliente Almacén** `AlmacenClient` (token supervisor propio, renovación, reintento 401): `stock`, `movements`, `brigades`, `dashboard`, health. **Solo lectura. T1.3**
+- **Inventario** espejo read-only + cache local + sync; **conciliación** `conciliar(solicitud, inventario) → completo|parcial|sin_stock`. **INV.1–INV.4**
+- **Brigadas** `BrigadaRepository`: store propio + sync `/api/brigades`. **BR.1–BR.3**
+- **Offline capaz**: cache inventario/brigadas, cola de salida para recepción, sync al reconectar. **PL.2**
+
+Detalle, tareas y criterios de aceptación: **[docs/PLAN_MISTER.md](docs/PLAN_MISTER.md)**.
+
+### Backend propio — BE.1 (base)
+
+Supuesto **(A)** del plan: servidor embebido `shelf` + SQLite WAL. El dominio (tablas, triggers,
+hash chain y rutas) llega en **BE.2–BE.4**; la confirmación senior de §5.1 sigue pendiente para esas tareas.
+
+- `lib/server/db.dart`: `MisterDatabase.open(path, {schema})` aplica `PRAGMA foreign_keys=ON`,
+  `journal_mode=WAL`, `synchronous=NORMAL` y `busy_timeout=5000`; usa `BEGIN IMMEDIATE` en `tx()`
+  (commit/rollback, sin anidar) y versiona el esquema con `PRAGMA user_version`.
+- `lib/server/mister_server.dart`: `MisterServer` con `shelf_router`; `GET /health` (alias `/api/health`)
+  informa `ok`, versión, `schemaVersion` y el estado de WAL/FK/timeout. Errores en JSON español, sin stack.
+- `assets/sql/001_mister_schema.sql`: esquema 001 (settings). Las tablas de dominio son de **BE.2**.
+- `bin/mister_server.dart`: entrypoint aparte (supuesto B). No hay secretos; configuración por argumentos
+  o entorno (`MISTER_PORT`, `MISTER_DB`, `MISTER_SCHEMA`):
+
+```bash
+dart run bin/mister_server.dart --port 8788 --db .mister/mister.db
+```
+
+La base por defecto vive en `~/.mister/mister.db`. La app Flutter no arranca el servidor todavía;
+el build web no importa `lib/server/` (SQLite es nativo). No se abre ni modifica la base de Almacén.
+
+## Modelo de dominio (resumen)
+
+Backend propio de Mister (plan §4). Cantidades en **milésimas** enteras; nunca `double`.
+
+| Entidad | Campos clave |
+|---|---|
+| `Brigada` | `id`, `nombre`, `responsable`, `contacto`, `activa`, `almacenId?`, `notas` (sync con Almacén) |
+| `SolicitudMaterial` | `id`, `brigadaId`, `origen(archivo\|qr\|manual\|api)`, `estado`, `items[]`, `creadaEn`, `hash`, `archivoOrigen?` |
+| `SolicitudItem` | `sku`, `nombre`, `unidad`, `cantidadMilli`, `notas` |
+| `OrdenTrabajo` (OT Mister) | `id`, `folio`, `brigadaId`, `solicitudId?`, `descripcion`, `scheduledFor`, `estado`, `items[]`, `creadaEn`, `hash` |
+| `OtItem` | `sku`, `nombre`, `unidad`, `cantidadMilli`, **`asignadaMilli`**, **`recibidaMilli`**, `pendienteMilli` |
+| `Asignacion` | `id`, `ordenId`, `brigadaId`, `estado`, `items[]`, `almacenRef?`, `actualizadaEn` (+ `AsignacionEstado` de Almacén) |
+| `Conciliacion` | `ordenId`, `itemSku`, `solicitadoMilli`, `disponibleMilli`, `asignadoMilli`, `pendienteMilli`, `resultado(completo\|parcial\|sin_stock)` |
+| `Recepcion` | `id`, `ordenId`, `brigadaId`, `recibidoPor`, `recibidoEn`, `items[]`, `hash` (append-only + hash) |
+| `AuditEvent` | `seq`, `occurredAt`, `actor`, `action`, `entityType`, `entityId`, `payload`, `prevHash`, `hash` (append-only + hash chain) |
+| `InventarioItem` | `productId`, `sku`, `nombre`, `unidad`, `stockMilli`, `reservadoMilli`, `disponibleMilli`, `minStockMilli`, `syncEn` (espejo read-only de Almacén) |
+
+### Estados de la OT (Mister)
+
+```
+solicitud_recibida → conciliada → orden_creada → asignacion_enviada → asignacion_recibida → recibida → CERRADA (inmutable)
+                                                                                 ↑ resto pendiente: PARCIAL
+```
+
+- **Cierre** al registrar `Recepcion` completa de la brigada (o acordar cierre parcial explícito). Resto pendiente ⇒ `PARCIAL`.
+- Una vez `CERRADA`, no se edita; corrección = **nuevo evento/nota**, nunca mutación. `Recepcion` y `Cierre` append-only + hash.
+
+### Cierre inmutable (append-only + SHA-256)
+
+- `audit_events`, `recepcion`, `cierre`: **append-only**, sin editar/borrar (triggers; inmutabilidad `CERRADA`).
+- **Hash chain SHA-256** canónico (como `audit_events` de Almacén). `GENESIS` = 64 ceros.
+- `hash = SHA-256(prev + "\n" + seq + "\n" + occurred + "\n" + actor + "\n" + action + "\n" + entityType + "\n" + entityId + "\n" + payloadCanonico)`.
+- Verificación: `GET /api/audit/verify` (Mister); referencia Almacén `POST /api/audit/verify`. Timeline de OT + verificación de cadena. **CL.2/CL.3**
+
+## Contrato con Almacén
+
+Contexto hermano: `E:\samir\Almacen` (`docs/API.md`, `ARQUITECTURA.md`, `FLUJOS.md`, `TRAZABILIDAD.md`, `SEGURIDAD.md`).
+
+- **Base:** `http://<ip-del-almacen>:8787` (LAN); ejemplo en login `http://192.168.1.10:8787`.
+- **Auth:** `POST /api/auth/login` → token **bearer 12 h**; renueva token; `POST /api/auth/logout`; `GET /api/me`.
+  Mister se autentica con **usuario propio `supervisor`**. `POST /api/auth/login` **no** requiere auth previa.
+- **Rol supervisor:** roles Almacén `admin/supervisor/operador`. Con `supervisor`, Mister puede:
+  `POST /api/brigades`, `POST /api/third-parties`, `POST /api/audit/verify`; leer todo; `GET /api/dashboard`.
+  (`PUT /api/brigades/:id`, `PUT /api/third-parties/:id`, `POST /api/inventory/entries|adjustments` **no se usan** (Mister **no** escribe inventario). **OT:** Mister **crea OT propias** (origen Mister) **y** lee/ingiere OT **originadas en Almacén** vía `/api/work-orders*` + `/api/dispatches*`.)
+- **Endpoints usados hoy (código):**
+  - `POST /api/auth/login` — body `{ username, password, deviceName: "Mister mobile" }`; respuesta `token`.
+  - `GET /api/dashboard` — `workOrdersByStatus`, `dispatchesToday`, `stockAlerts`, ...
+- **Endpoints reutilizables (contrato Almacén, solo lectura + sync brigadas):**
+  - Inventario read-only: `GET /api/inventory/stock?query=`, `GET /api/inventory/movements?productId=&from=&to=&limit=`.
+  - Brigadas: `GET /api/brigades`; `POST /api/brigades` / `PUT /api/brigades/:id` (sync; crear/editar no es inventario).
+  - Terceros: `GET /api/third-parties`; `POST /api/third-parties`.
+  - `GET /api/dashboard`; `GET /api/me`; `POST /api/auth/logout`.
+  - Inmutabilidad/hash chain Almacén (referencia): `audit_events`, `POST /api/audit/verify`, `GET /api/verify?code=`, `GET /api/verify/<código>`.
+  - `GET /api/health`.
+- **Inventario read-only:** `InventarioItem` espejo; **disponible = stock − reservas**; Mister **nunca** escribe stock en Almacén;
+  **reserva parcial propia de Mister** + resto pendiente. **OT origen Mister o Almacén; estado de asignación originado por ambos.**
+- **Gap hoy en Almacén:** canal/esquema explícito para `AsignacionEstado` (§3.3); sync OT Almacén↔Mister; canal Mister↔brigada por red (hoy Mi Brigada offline/archivo).
+
+### `AsignacionEstado` (originado por Mister y Almacén, propuesto §3.3)
+
+```json
+{ "origen": "mister|almacen", "ordenId": "...", "ordenOrigen": "mister|almacen", "asignacionId": "...", "estado": "...", "items": [], "actualizadoEn": "ISO-8601" }
+```
+
+`estado ∈ { pendiente, reservada, en_preparacion, asignada, enviada, no_disponible }`. **Esquema/canal a confirmar.**
+
+## Contratos de archivo/QR brigada ↔ Mister
+
+Formato offline estilo `.mibrigada`. JSON v1. **Nota:** no son `mister.*` archivos en el código aún; contrato propuesto §3.3.
+
+### `mister.solicitud` v1 (brigada → Mister, solicitud de materiales)
+
+```json
+{
+  "format": "mister.solicitud", "version": 1,
+  "solicitudId": "...", "brigadaId": "...", "generadoEn": "ISO-8601",
+  "items": [{ "sku": "CEM-42", "nombre": "...", "unidad": "SACO", "cantidadMilli": 48000 }],
+  "notas": ""
+}
+```
+
+### `mister.recepcion` v1 (brigada → Mister, notificación de recepción)
+
+```json
+{
+  "format": "mister.recepcion", "version": 1,
+  "ordenId": "...", "solicitudId": "...", "brigadaId": "...",
+  "recibidoPor": "...", "recibidoEn": "ISO-8601",
+  "items": [{ "sku": "CEM-42", "cantidadMilli": 48000, "recibidoMilli": 48000 }]
+}
+```
+
+Recepción por **archivo / QR / manual**; evidencia original + SHA-256. Recepción completa (o cierre parcial explícito) ⇒ `CERRADA`. **SO.1/CL.1/CL.2**
+
+## Plataformas
+
+**Todas**, un solo proyecto: **Android, iOS, Windows, macOS, Linux, web**. Carpetas generadas:
+`android/`, `ios/`, `windows/`, `macos/`, `linux/`, `web/`. Un `main.dart` + `AppShell` responsive
+(`NavigationBar` en móvil, `NavigationRail` ≥ 900 px en escritorio). Permisos base: Android `INTERNET` +
+`ACCESS_NETWORK_STATE` + cleartext LAN `:8787`; iOS ATS `NSAllowsLocalNetworking` + descripción de red local;
+macOS `network.client`. Cámara QR y offline con outbox pendientes (**PL.1/PL.2**).
+Build web verificado (`flutter build web --release`).
+
+## Requisitos
+
+- **Flutter `3.50.1`** (canal stable) — verificado `flutter --version`.
+- **Dart `3.14.0`**; `pubspec.yaml`: `environment.sdk: ^3.14.0`.
+- Dependencias: `material_ui ^1.1.0`, `http ^1.6.0`, `shared_preferences ^2.5.6`, `provider ^6.1.5+1`,
+  `cupertino_icons ^1.0.8`, y backend propio **BE.1**: `shelf ^1.4.3`, `shelf_router ^1.1.5`, `sqlite3 ^2.9.4`,
+  `sqlite3_flutter_libs ^0.5.42`, `path ^1.9.1`, `path_provider ^2.1.6`, `crypto ^3.0.8`, `uuid ^4.6.0`.
+  Dev: `flutter_test`, `flutter_lints ^6.0.0`. Lints: `package:flutter_lints/flutter.yaml`.
+- Por plataforma: Android (SDK/emulador), iOS/macOS (**macOS + Xcode**), Windows (**Windows + Visual Studio/C++**),
+  Linux (**toolchain clang/ninja/gtk**), web (**Chrome** para `-d chrome`; `-d web-server` sin Chrome).
+
+## Cómo correr
+
+```bash
+flutter pub get
+flutter devices            # lista dispositivos conectados
+flutter run -d <deviceId>  # arranca en el dispositivo elegido
+```
+
+**Por plataforma** (`flutter run`, dispositivo vía `-d`):
+
+| Plataforma | Comando |
+|---|---|
+| Android | `flutter run -d android` (dispositivo/emulador) |
+| iOS | `flutter run -d ios` (macOS + Xcode; simulador `-d <id>`) |
+| Windows | `flutter run -d windows` |
+| macOS | `flutter run -d macos` |
+| Linux | `flutter run -d linux` |
+| Web | `flutter run -d chrome` (o `-d web-server`) |
+
+Login en la app (`LoginScreen`): **Servidor** (URL base Almacén, p. ej. `http://192.168.1.10:8787`, sin `/` final),
+**Usuario**, **Clave**. Credenciales/token persistidas en `SharedPreferences`. Builds:
+`flutter build apk|appbundle|ios|web|windows|macos|linux`.
+
+**Servidor Mister (BE.1)**, aparte de la app:
+
+```bash
+dart run bin/mister_server.dart --port 8788 --db .mister/mister.db
+curl http://127.0.0.1:8788/health
+```
+
+## Analizar y testear
+
+```bash
+flutter analyze   # lints + analizador estático (objetivo: 0 issues)
+flutter test      # suite: core/, models, repositories, screens + smoke de la app
+dart format .     # formateo
+```
+
+Regla de oro heredada: **`flutter analyze` + `flutter test` verdes por tarea**; `flutter test` **pasa**.
+CI: `.github/workflows/ci.yml` ejecuta `dart format --set-exit-if-changed`, `flutter analyze` y `flutter test`
+en cada push/PR (K.4).
+Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **170 tests verdes**; `dart format` limpio.
+Completado del MVP: **T0.1/T0.2/T0.3**, **T1.1/T1.2/T1.3** (read-only), **INV.1/INV.2/INV.3/INV.4**,
+**BR.1/BR.2/BR.3**, shell responsive y permisos base (**PL.1 parcial**), y **BE.1** (servidor `shelf` +
+SQLite WAL, `/health`, entrypoint). Pendiente: **BE.2–BE.4** (dominio, triggers, hash chain, API),
+**SO/OT/CL**, cámara QR, offline con outbox (**PL.2**) y build por plataforma en CI (**K.4**).
+
+## Documentación
+
+- **[docs/PLAN_MISTER.md](docs/PLAN_MISTER.md)** — plan completo propuesto por el senior: rol/arquitectura,
+  revisión del existente, contrato con Almacén (§3), modelo de dominio + estados OT + cierre inmutable (§4),
+  preguntas abiertas (§5), tareas T0/T1/INV/BR/BE/SO/OT/CL/PL/K (§6), MVP (§7), reglas de oro (§8).
+- Contexto hermano Almacén: `E:\samir\Almacen\docs\API.md`, `ARQUITECTURA.md`, `FLUJOS.md`, `MODELO_DATOS.md`,
+  `PAQUETE_MI_BRIGADA.md`, `SEGURIDAD.md`, `TRAZABILIDAD.md`.

@@ -1,5 +1,5 @@
 name: mister
-description: "A new Flutter project."
+description: "Mister: el tercero entre la brigada y Almacén."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -38,6 +38,15 @@ dependencies:
   http: ^1.6.0
   shared_preferences: ^2.5.6
   provider: ^6.1.5+1
+  # Backend propio embebido (BE.1): servidor shelf + SQLite WAL.
+  shelf: ^1.4.3
+  shelf_router: ^1.1.5
+  sqlite3: ^2.9.4
+  sqlite3_flutter_libs: ^0.5.42
+  path: ^1.9.1
+  path_provider: ^2.1.6
+  crypto: ^3.0.8
+  uuid: ^4.6.0
 
 dev_dependencies:
   flutter_test:
@@ -60,6 +69,10 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Esquema SQLite del backend propio (BE.1).
+  assets:
+    - assets/sql/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
