@@ -3,9 +3,20 @@ import 'dart:io';
 import 'package:sqlite3/sqlite3.dart';
 
 /// Versión del esquema de Mister que entiende este código.
-const int misterSchemaVersion = 1;
+///
+/// Debe coincidir con la cantidad de migraciones en
+/// [misterMigrationAssets]: cada archivo sube `user_version` en 1.
+const int misterSchemaVersion = 2;
 
-/// Ruta del esquema empaquetado como asset (`pubspec.yaml`).
+/// Migraciones ordenadas del esquema (una por versión).
+///
+/// 001 es infraestructura (BE.1) y 002 el dominio + triggers (BE.2).
+const List<String> misterMigrationAssets = <String>[
+  'assets/sql/001_mister_schema.sql',
+  'assets/sql/002_mister_domain.sql',
+];
+
+/// Primera migración (BE.1). Se conserva por compatibilidad de herramientas.
 const String misterSchemaAsset = 'assets/sql/001_mister_schema.sql';
 
 /// Envoltorio de SQLite para el backend propio de Mister.
@@ -27,15 +38,19 @@ class MisterDatabase {
 
   bool _inTransaction = false;
 
-  /// Abre (o crea) la base en [path] y aplica el esquema si es nueva.
+  /// Abre (o crea) la base en [path] y aplica las migraciones pendientes.
   ///
-  /// [schema] permite inyectar el SQL en tests o en el entrypoint. Si es
-  /// `null`, se lee [misterSchemaAsset] desde el disco (útil en `bin/` y
-  /// tests). La app embebida puede cargar el mismo asset con `rootBundle`.
+  /// [migrations] permite inyectar los SQL en tests o en un entrypoint. Cada
+  /// elemento es una versión: el índice `i` deja `user_version = i + 1`. Si es
+  /// `null`, se leen [misterMigrationAssets] desde el disco (útil en `bin/` y
+  /// tests). La app embebida puede cargar los mismos assets con `rootBundle`.
+  ///
+  /// La primera migración se ejecuta fuera de transacción porque contiene
+  /// PRAGMAs (`journal_mode`); el resto se aplica con `BEGIN IMMEDIATE`.
   ///
   /// Lanza [StateError] con mensaje en español si la base fue creada por una
-  /// versión más nueva o si falta el esquema de una base nueva.
-  static MisterDatabase open(String path, {String? schema}) {
+  /// versión más nueva o si falta una migración.
+  static MisterDatabase open(String path, {List<String>? migrations}) {
     final file = File(path);
     final parent = file.parent;
     if (!parent.existsSync()) {
@@ -49,19 +64,38 @@ class MisterDatabase {
       db.execute('PRAGMA synchronous = NORMAL');
       db.execute('PRAGMA busy_timeout = 5000');
 
+      final scripts = migrations ?? _loadDefaultMigrations();
+      final target = scripts.length;
+      if (target == 0) {
+        throw StateError('No hay migraciones de Mister para aplicar.');
+      }
+      if (migrations == null && target != misterSchemaVersion) {
+        throw StateError(
+          'Las migraciones de Mister ($target) no coinciden con la versión '
+          'esperada ($misterSchemaVersion).',
+        );
+      }
+
       final version = _readInt(db, 'PRAGMA user_version');
-      if (version == 0) {
-        final sql = schema ?? _loadSchemaFromDisk();
-        if (sql.trim().isEmpty) {
-          throw StateError('El esquema de Mister está vacío.');
-        }
-        db.execute(sql);
-        db.execute('PRAGMA user_version = $misterSchemaVersion');
-      } else if (version > misterSchemaVersion) {
+      if (version > target) {
         throw StateError(
           'La base de Mister fue creada por una versión más nueva '
-          '($version > $misterSchemaVersion). Actualiza la aplicación.',
+          '($version > $target). Actualiza la aplicación.',
         );
+      }
+
+      for (var i = version; i < target; i++) {
+        final sql = scripts[i];
+        if (sql.trim().isEmpty) {
+          throw StateError('La migración ${i + 1} de Mister está vacía.');
+        }
+        if (i == 0) {
+          // 001 contiene PRAGMAs; no puede ejecutarse dentro de una transacción.
+          db.execute(sql);
+          db.execute('PRAGMA user_version = 1');
+        } else {
+          _applyMigration(db, sql, i + 1);
+        }
       }
 
       return MisterDatabase._(db);
@@ -146,15 +180,39 @@ class MisterDatabase {
   /// Cierra la conexión.
   void close() => raw.dispose();
 
-  static String _loadSchemaFromDisk() {
-    final file = File(misterSchemaAsset);
+  static List<String> _loadDefaultMigrations() {
+    return <String>[
+      for (final asset in misterMigrationAssets) _readAsset(asset),
+    ];
+  }
+
+  static String _readAsset(String asset) {
+    final file = File(asset);
     if (!file.existsSync()) {
       throw StateError(
-        'No se encontró el esquema de Mister en "$misterSchemaAsset". '
-        'Ejecuta desde la raíz del proyecto o pasa el SQL explícitamente.',
+        'No se encontró la migración de Mister en "$asset". '
+        'Ejecuta desde la raíz del proyecto o pasa las migraciones '
+        'explícitamente.',
       );
     }
     return file.readAsStringSync();
+  }
+
+  /// Aplica una migración y actualiza `user_version` de forma atómica.
+  static void _applyMigration(Database db, String sql, int version) {
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      db.execute(sql);
+      db.execute('PRAGMA user_version = $version');
+      db.execute('COMMIT');
+    } catch (_) {
+      try {
+        db.execute('ROLLBACK');
+      } catch (_) {
+        // Si el rollback falla, SQLite ya cerró la transacción.
+      }
+      rethrow;
+    }
   }
 
   static int _readInt(Database db, String sql) {

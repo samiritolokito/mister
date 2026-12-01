@@ -8,10 +8,10 @@ import 'package:path/path.dart' as p;
 /// Entrypoint del servidor Mister fuera de la app Flutter (supuesto B).
 ///
 /// Uso:
-///   dart run bin/mister_server.dart [--port 8788] [--db RUTA] [--schema RUTA]
+///   dart run bin/mister_server.dart [--port 8788] [--db RUTA]
 ///
-/// Variables de entorno equivalentes: `MISTER_PORT`, `MISTER_DB`,
-/// `MISTER_SCHEMA`. No hay secretos hardcodeados.
+/// Variables de entorno equivalentes: `MISTER_PORT`, `MISTER_DB`.
+/// No hay secretos hardcodeados.
 Future<void> main(List<String> args) async {
   final port =
       _intArg(args, '--port') ??
@@ -21,19 +21,8 @@ Future<void> main(List<String> args) async {
       _arg(args, '--db') ??
       Platform.environment['MISTER_DB'] ??
       p.join(_homeDir(), '.mister', 'mister.db');
-  final schemaPath =
-      _arg(args, '--schema') ??
-      Platform.environment['MISTER_SCHEMA'] ??
-      misterSchemaAsset;
 
-  final schemaFile = File(schemaPath);
-  if (!schemaFile.existsSync()) {
-    stderr.writeln('No se encontró el esquema en "$schemaPath".');
-    exitCode = 2;
-    return;
-  }
-
-  final db = MisterDatabase.open(dbPath, schema: schemaFile.readAsStringSync());
+  final db = MisterDatabase.open(dbPath);
   final server = MisterServer(db);
   final info = await server.start(address: InternetAddress.anyIPv4, port: port);
 

@@ -11,14 +11,12 @@ import 'package:mister/server/mister_server.dart';
 void main() {
   late Directory tempDir;
   late String dbPath;
-  late String schema;
   late MisterDatabase db;
 
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('mister_be1_');
     dbPath = p.join(tempDir.path, 'mister.db');
-    schema = File(misterSchemaAsset).readAsStringSync();
-    db = MisterDatabase.open(dbPath, schema: schema);
+    db = MisterDatabase.open(dbPath);
   });
 
   tearDown(() {
@@ -118,7 +116,7 @@ void main() {
       );
       db.close();
 
-      db = MisterDatabase.open(dbPath, schema: schema);
+      db = MisterDatabase.open(dbPath);
       expect(db.schemaVersion, misterSchemaVersion);
       final row = db.selectOne('SELECT value FROM settings WHERE key = ?', [
         'persistente',

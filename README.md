@@ -55,13 +55,14 @@ lib/
 │   ├── brigadas_screen.dart   # lista, detalle, CRUD local, sync (BR.3)
 │   └── cuenta_screen.dart     # sesión, servidor, cerrar sesión
 ├── server/
-│   ├── db.dart                # SQLite WAL + FK + BEGIN IMMEDIATE (BE.1)
+│   ├── db.dart                # SQLite WAL + FK + migraciones (user_version) (BE.1/BE.2)
 │   └── mister_server.dart     # shelf + shelf_router; GET /health (BE.1)
 └── widgets/
     └── app_shell.dart         # responsive: NavigationBar (móvil) / NavigationRail (escritorio)
-assets/sql/001_mister_schema.sql  # esquema 001 (infraestructura; dominio en BE.2)
+assets/sql/001_mister_schema.sql  # esquema 001: infraestructura (settings)
+assets/sql/002_mister_domain.sql  # esquema 002: dominio + triggers append-only (BE.2)
 bin/mister_server.dart         # entrypoint del servidor fuera de la app (supuesto B)
-test/                          # 170 tests: core/, models, repositories, screens, server
+test/                          # 184 tests: core/, models, repositories, screens, server
 ```
 
 - **Estado:** `AppState` (`ChangeNotifier` vía `provider`) vive en `lib/core/app_state.dart`; `init()` restaura
@@ -80,7 +81,7 @@ test/                          # 170 tests: core/, models, repositories, screens
 **Backend propio de Mister** (no es solo cliente de Almacén), supuesto (A) del plan:
 
 - **Servidor embebido `shelf` + SQLite WAL** (mismo patrón que Almacén), esquema `mister`, `BEGIN IMMEDIATE`, `PRAGMA foreign_keys`. **BE.1 hecho.** `MisterDatabase` + `MisterServer` con `GET /health`; `bin/mister_server.dart` para el supuesto (B).
-- **Append-only + no borrado** (triggers) para `audit_events`, `recepcion`, `cierre`; inmutabilidad de `CERRADA`. **BE.2**
+- **Append-only + no borrado** (triggers) para `audit_events`, `recepcion`, `cierre`; inmutabilidad de `CERRADA`. **BE.2 hecho.** `assets/sql/002_mister_domain.sql` + migración v1→v2 en `MisterDatabase`; 13 tests de ejecución real de triggers.
 - **`MisterAuditService`**: hash chain SHA-256 canónico, `verifyChain`, evento por operación, transacción con documento. **BE.3**
 - **API Mister**: `GET/POST` solicitudes, OT, asignaciones, recepción, `GET timeline`, `GET /api/audit/verify`. **BE.4**
 - **Cliente Almacén** `AlmacenClient` (token supervisor propio, renovación, reintento 401): `stock`, `movements`, `brigades`, `dashboard`, health. **Solo lectura. T1.3**
@@ -90,19 +91,28 @@ test/                          # 170 tests: core/, models, repositories, screens
 
 Detalle, tareas y criterios de aceptación: **[docs/PLAN_MISTER.md](docs/PLAN_MISTER.md)**.
 
-### Backend propio — BE.1 (base)
+### Backend propio — BE.1/BE.2 (base + dominio)
 
-Supuesto **(A)** del plan: servidor embebido `shelf` + SQLite WAL. El dominio (tablas, triggers,
-hash chain y rutas) llega en **BE.2–BE.4**; la confirmación senior de §5.1 sigue pendiente para esas tareas.
+Supuesto **(A)** del plan: servidor embebido `shelf` + SQLite WAL. La hash chain (BE.3) y las rutas de API
+(BE.4) siguen pendientes; la confirmación senior de §5.1 sigue abierta para esas tareas.
 
-- `lib/server/db.dart`: `MisterDatabase.open(path, {schema})` aplica `PRAGMA foreign_keys=ON`,
+- `lib/server/db.dart`: `MisterDatabase.open(path, {migrations})` aplica `PRAGMA foreign_keys=ON`,
   `journal_mode=WAL`, `synchronous=NORMAL` y `busy_timeout=5000`; usa `BEGIN IMMEDIATE` en `tx()`
-  (commit/rollback, sin anidar) y versiona el esquema con `PRAGMA user_version`.
+  (commit/rollback, sin anidar). Versiona con `PRAGMA user_version` y aplica **migraciones pendientes**:
+  `001` fuera de transacción (lleva PRAGMAs) y `002` dentro de `BEGIN IMMEDIATE`; si `002` falla, hay
+  rollback y `user_version` no avanza. Reabrir una base v1 la actualiza a v2 conservando los datos.
 - `lib/server/mister_server.dart`: `MisterServer` con `shelf_router`; `GET /health` (alias `/api/health`)
   informa `ok`, versión, `schemaVersion` y el estado de WAL/FK/timeout. Errores en JSON español, sin stack.
-- `assets/sql/001_mister_schema.sql`: esquema 001 (settings). Las tablas de dominio son de **BE.2**.
+- `assets/sql/001_mister_schema.sql`: infraestructura (`settings`).
+- `assets/sql/002_mister_domain.sql`: dominio de §4 — `brigada`, `solicitud_material`, `solicitud_item`,
+  `orden_trabajo`, `ot_item`, `asignacion`, `conciliacion`, `recepcion`, `audit_events`, `cierre` — con
+  cantidades `*_milli` enteras, fechas ISO-8601 UTC, FK `ON DELETE RESTRICT` y CHECKs de estados
+  (`completo|parcial|sin_stock`, `CERRADA|PARCIAL`, `mister|almacen`, etc.).
+- **Triggers (BE.2):** `audit_events`, `recepcion` y `cierre` son append-only (`APPEND_ONLY` en UPDATE/DELETE);
+  una OT `CERRADA` no se actualiza ni se borra (`ORDEN_CERRADA`) y sus `ot_item` quedan bloqueados; los
+  `hash` de OT y solicitud son inmutables (`HASH_INMUTABLE`). Sin `ON DELETE CASCADE`.
 - `bin/mister_server.dart`: entrypoint aparte (supuesto B). No hay secretos; configuración por argumentos
-  o entorno (`MISTER_PORT`, `MISTER_DB`, `MISTER_SCHEMA`):
+  o entorno (`MISTER_PORT`, `MISTER_DB`):
 
 ```bash
 dart run bin/mister_server.dart --port 8788 --db .mister/mister.db
@@ -248,7 +258,7 @@ Login en la app (`LoginScreen`): **Servidor** (URL base Almacén, p. ej. `http:/
 **Usuario**, **Clave**. Credenciales/token persistidas en `SharedPreferences`. Builds:
 `flutter build apk|appbundle|ios|web|windows|macos|linux`.
 
-**Servidor Mister (BE.1)**, aparte de la app:
+**Servidor Mister (BE.1/BE.2)**, aparte de la app:
 
 ```bash
 dart run bin/mister_server.dart --port 8788 --db .mister/mister.db
@@ -266,11 +276,12 @@ dart format .     # formateo
 Regla de oro heredada: **`flutter analyze` + `flutter test` verdes por tarea**; `flutter test` **pasa**.
 CI: `.github/workflows/ci.yml` ejecuta `dart format --set-exit-if-changed`, `flutter analyze` y `flutter test`
 en cada push/PR (K.4).
-Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **170 tests verdes**; `dart format` limpio.
+Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **184 tests verdes**; `dart format` limpio.
 Completado del MVP: **T0.1/T0.2/T0.3**, **T1.1/T1.2/T1.3** (read-only), **INV.1/INV.2/INV.3/INV.4**,
-**BR.1/BR.2/BR.3**, shell responsive y permisos base (**PL.1 parcial**), y **BE.1** (servidor `shelf` +
-SQLite WAL, `/health`, entrypoint). Pendiente: **BE.2–BE.4** (dominio, triggers, hash chain, API),
-**SO/OT/CL**, cámara QR, offline con outbox (**PL.2**) y build por plataforma en CI (**K.4**).
+**BR.1/BR.2/BR.3**, shell responsive y permisos base (**PL.1 parcial**), **BE.1** (servidor `shelf` +
+SQLite WAL, `/health`, entrypoint) y **BE.2** (tablas de dominio, migración v1→v2 y triggers
+append-only/`CERRADA`). Pendiente: **BE.3/BE.4** (hash chain, API), **SO/OT/CL**, cámara QR,
+offline con outbox (**PL.2**) y build por plataforma en CI (**K.4**).
 
 ## Documentación
 

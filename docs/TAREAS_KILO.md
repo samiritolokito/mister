@@ -234,6 +234,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### BE.1 — Servidor embebido `shelf` + SQLite WAL [S] [→T1.1]
 - **id:** BE.1 · **marca:** [→] + **[S]** (tarea senior; kilo asiste tras confirmar §5.1)
+- **estado:** **hecho** (supuesto A; commit `0941cd0`).
 - **título:** Servidor embebido `shelf` + SQLite WAL (esquema `mister`), `BEGIN IMMEDIATE`, `PRAGMA foreign_keys`.
 - **contexto:** Mister embebe servidor propio + SQLite (mismo patrón Almacén `shelf`+WAL). Esquema `mister`. Plan BE.1 / §1.1. **(B)** solo cambia entrypoint.
 - **archivos a tocar:** **nuevo** `lib/server/mister_server.dart`; **nuevo** `lib/server/db.dart`; **nuevo** `lib/server/schema.sql` (o `assets/sql/`); **nuevo** `bin/mister_server.dart` (entrypoint aparte opcional); `lib/main.dart` (arranque embebido opcional); `pubspec.yaml` (+`shelf`, `shelf_router`, `sqlite3`, `sqlite3_flutter_libs`, `path`, `path_provider`, `crypto`, `uuid` como Almacén); **nuevo** `test/server/mister_server_test.dart`.
@@ -247,6 +248,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### BE.2 — Esquema + triggers append-only + no borrado + inmutabilidad CERRADA [S] [→BE.1]
 - **id:** BE.2 · **marca:** [→] + **[S]**
+- **estado:** **hecho** (supuesto A; `assets/sql/002_mister_domain.sql`, migración v1→v2, 13 tests de triggers).
 - **título:** Esquema + triggers append-only + no borrado para `audit_events`, `recepcion`, `cierre`; inmutabilidad `CERRADA`.
 - **contexto:** §4 + §4.1 + reglas §8. `audit_events` append-only + hash chain; `Recepcion` y `Cierre` append-only + hash; una vez `CERRADA` no se edita; corrección = nuevo evento. Triggers SQLite como Almacén. Plan BE.2.
 - **archivos a tocar:** `lib/server/schema.sql` (o `assets/sql/`); `lib/server/db.dart`; **nuevo** `test/server/append_only_test.dart`.
