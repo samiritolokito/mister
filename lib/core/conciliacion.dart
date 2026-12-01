@@ -7,38 +7,14 @@
 library;
 
 import '../models/inventario_item.dart';
+import '../models/solicitud_item.dart';
+
+export '../models/solicitud_item.dart';
 
 /// Item de una solicitud. [cantidadMilli] en milésimas `int`, nunca `double`.
-class SolicitudItem {
-  /// Crea un item de solicitud.
-  const SolicitudItem({
-    required this.sku,
-    this.nombre = '',
-    this.unidad = '',
-    required this.cantidadMilli,
-    this.notas = '',
-  });
-
-  /// SKU a conciliar (match case-insensitive con `trim`).
-  final String sku;
-
-  /// Nombre (informativo).
-  final String nombre;
-
-  /// Unidad (informativo).
-  final String unidad;
-
-  /// Cantidad pedida en milésimas (`int`, nunca `double`). `<=0` → completo sin asignación.
-  final int cantidadMilli;
-
-  /// Notas libres (informativo).
-  final String notas;
-
-  @override
-  String toString() =>
-      'SolicitudItem(sku: $sku, nombre: $nombre, unidad: $unidad, '
-      'cantidadMilli: $cantidadMilli, notas: $notas)';
-}
+///
+/// La clase vive en `lib/models/solicitud_item.dart` (DOM.1) y se reexporta
+/// aquí para conservar la API de `conciliar()`.
 
 /// Resultado de conciliar una línea de solicitud. Cantidades `int` milésimas.
 class ConciliacionResultado {

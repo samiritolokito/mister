@@ -47,7 +47,18 @@ lib/
 │   └── formato.dart           # milésimas int → texto (sin double)
 ├── models/
 │   ├── inventario_item.dart   # espejo read-only de Almacén (INV.1)
-│   └── brigada.dart           # Brigada (BR.1)
+│   ├── brigada.dart           # Brigada (BR.1)
+│   ├── solicitud_item.dart    # SolicitudItem (DOM.1; compartido con conciliar)
+│   ├── solicitud_material.dart# SolicitudMaterial + OrigenSolicitud (DOM.1)
+│   ├── ot_item.dart           # OtItem; pendiente derivado (DOM.1)
+│   ├── orden_trabajo.dart     # OrdenTrabajo + EstadoOrden §4.1 (DOM.1)
+│   ├── asignacion_item.dart   # AsignacionItem (DOM.1)
+│   ├── asignacion_estado.dart # AsignacionEstado + EstadoAsignacion (DOM.1)
+│   ├── asignacion.dart        # Asignacion (DOM.1)
+│   ├── recepcion.dart         # Recepcion + RecepcionItem (DOM.1)
+│   ├── cierre.dart            # Cierre + EstadoCierre (DOM.1)
+│   ├── origen.dart            # OrigenRegistro mister|almacen
+│   └── model_json.dart        # utilidades JSON (int estricto, UTC, alias)
 ├── screens/
 │   ├── login_screen.dart      # login: Servidor + Usuario + Clave → POST /api/auth/login
 │   ├── dashboard_screen.dart  # dashboard: GET /api/dashboard
@@ -62,7 +73,7 @@ lib/
 assets/sql/001_mister_schema.sql  # esquema 001: infraestructura (settings)
 assets/sql/002_mister_domain.sql  # esquema 002: dominio + triggers append-only (BE.2)
 bin/mister_server.dart         # entrypoint del servidor fuera de la app (supuesto B)
-test/                          # 184 tests: core/, models, repositories, screens, server
+test/                          # 218 tests: core/, models, repositories, screens, server
 ```
 
 - **Estado:** `AppState` (`ChangeNotifier` vía `provider`) vive en `lib/core/app_state.dart`; `init()` restaura
@@ -124,6 +135,13 @@ el build web no importa `lib/server/` (SQLite es nativo). No se abre ni modifica
 ## Modelo de dominio (resumen)
 
 Backend propio de Mister (plan §4). Cantidades en **milésimas** enteras; nunca `double`.
+
+**DOM.1:** los modelos de §4 están implementados en `lib/models/` como clases inmutables
+(`fromJson`/`toJson`, `copyWith`, `==`/`hashCode`), con enums de estado y parsing tolerante
+(camelCase/snake_case, fechas a UTC, cantidades `int` no negativas). `SolicitudItem` se comparte
+con `conciliar()` (reexportado desde `lib/core/conciliacion.dart`). `pendienteMilli` es derivado en
+`OtItem`/`AsignacionItem`/`RecepcionItem`. `Cierre` y `AsignacionEstado` documentan que §5.2/CL.2
+siguen pendientes de confirmación.
 
 | Entidad | Campos clave |
 |---|---|
@@ -276,12 +294,13 @@ dart format .     # formateo
 Regla de oro heredada: **`flutter analyze` + `flutter test` verdes por tarea**; `flutter test` **pasa**.
 CI: `.github/workflows/ci.yml` ejecuta `dart format --set-exit-if-changed`, `flutter analyze` y `flutter test`
 en cada push/PR (K.4).
-Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **184 tests verdes**; `dart format` limpio.
+Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **218 tests verdes**; `dart format` limpio.
 Completado del MVP: **T0.1/T0.2/T0.3**, **T1.1/T1.2/T1.3** (read-only), **INV.1/INV.2/INV.3/INV.4**,
 **BR.1/BR.2/BR.3**, shell responsive y permisos base (**PL.1 parcial**), **BE.1** (servidor `shelf` +
-SQLite WAL, `/health`, entrypoint) y **BE.2** (tablas de dominio, migración v1→v2 y triggers
-append-only/`CERRADA`). Pendiente: **BE.3/BE.4** (hash chain, API), **SO/OT/CL**, cámara QR,
-offline con outbox (**PL.2**) y build por plataforma en CI (**K.4**).
+SQLite WAL, `/health`, entrypoint), **BE.2** (tablas de dominio, migración v1→v2 y triggers
+append-only/`CERRADA`) y **DOM.1** (modelos inmutables de §4 con JSON, enums y milésimas `int`).
+Pendiente: **BE.3/BE.4** (hash chain, API), **SO/OT/CL**, cámara QR, offline con outbox (**PL.2**)
+y build por plataforma en CI (**K.4**).
 
 ## Documentación
 

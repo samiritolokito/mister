@@ -292,6 +292,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### DOM.1 — Modelos de dominio Mister (§4) [∥→T0.1]
 - **id:** DOM.1 · **marca:** [∥] (tarea extra para kilo; el plan marca SO.1 "[∥ tras modelo]")
+- **estado:** **hecho** (`lib/models/*.dart`, 34 tests en `test/models/dominio_test.dart`).
 - **título:** Modelos `SolicitudMaterial`, `SolicitudItem`, `OrdenTrabajo`, `OtItem`, `Asignacion`, `Recepcion`, `Cierre`, `AsignacionEstado`.
 - **contexto:** §4 plan. `lib/models/` vacía. `InventarioItem`=INV.1; `Brigada`=BR.1; `Conciliacion`=INV.4; `AuditEvent`=BE.3. **Cantidades `int` milésimas; nunca `double`.**
 - **archivos a tocar:** **nuevos** `lib/models/solicitud_material.dart`, `lib/models/solicitud_item.dart`, `lib/models/orden_trabajo.dart`, `lib/models/ot_item.dart`, `lib/models/asignacion.dart`, `lib/models/recepcion.dart`, `lib/models/cierre.dart`, `lib/models/asignacion_estado.dart`; **nuevo** `test/models/dominio_test.dart`.
