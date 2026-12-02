@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mister.local/schemas/mister.recepcion.schema.json",
+  "title": "mister.recepcion v1",
+  "description": "Notificación de recepción brigada → Mister (PLAN §3.3). Cantidades enteras en milésimas; nunca decimales.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "ordenId",
+    "brigadaId",
+    "recibidoPor",
+    "recibidoEn",
+    "items"
+  ],
+  "properties": {
+    "format": {
+      "description": "Identificador del contrato.",
+      "const": "mister.recepcion"
+    },
+    "version": {
+      "description": "Versión exacta del contrato.",
+      "const": 1
+    },
+    "ordenId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "solicitudId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "brigadaId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recibidoPor": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recibidoEn": {
+      "description": "Fecha de recepción ISO-8601 (UTC recomendado).",
+      "type": "string",
+      "format": "date-time"
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sku", "cantidadMilli", "recibidoMilli"],
+        "properties": {
+          "sku": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "unidad": {
+            "type": "string"
+          },
+          "cantidadMilli": {
+            "description": "Cantidad solicitada/asignada en milésimas (entero ≥ 0).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "recibidoMilli": {
+            "description": "Cantidad recibida en milésimas (entero ≥ 0).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "notas": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

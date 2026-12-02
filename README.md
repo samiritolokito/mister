@@ -44,6 +44,8 @@ lib/
 │   ├── inventario_repository.dart  # cache read-only + sync de inventario (INV.2)
 │   ├── brigada_repository.dart     # store propio de brigadas + sync (BR.2)
 │   ├── conciliacion.dart      # conciliación pura completo|parcial|sin_stock (INV.4)
+│   ├── canonical_json.dart    # JSON canónico (claves ordenadas, UTC ISO-8601) (BE.3)
+│   ├── hashing.dart           # SHA-256 + hash chain de auditoría (BE.3)
 │   └── formato.dart           # milésimas int → texto (sin double)
 ├── models/
 │   ├── inventario_item.dart   # espejo read-only de Almacén (INV.1)
@@ -57,6 +59,7 @@ lib/
 │   ├── asignacion.dart        # Asignacion (DOM.1)
 │   ├── recepcion.dart         # Recepcion + RecepcionItem (DOM.1)
 │   ├── cierre.dart            # Cierre + EstadoCierre (DOM.1)
+│   ├── audit_event.dart       # AuditEvent append-only + hash chain (BE.3)
 │   ├── origen.dart            # OrigenRegistro mister|almacen
 │   └── model_json.dart        # utilidades JSON (int estricto, UTC, alias)
 ├── screens/
@@ -67,13 +70,15 @@ lib/
 │   └── cuenta_screen.dart     # sesión, servidor, cerrar sesión
 ├── server/
 │   ├── db.dart                # SQLite WAL + FK + migraciones (user_version) (BE.1/BE.2)
+│   ├── mister_audit_service.dart # append/verifyChain SHA-256 (BE.3)
 │   └── mister_server.dart     # shelf + shelf_router; GET /health (BE.1)
 └── widgets/
     └── app_shell.dart         # responsive: NavigationBar (móvil) / NavigationRail (escritorio)
 assets/sql/001_mister_schema.sql  # esquema 001: infraestructura (settings)
 assets/sql/002_mister_domain.sql  # esquema 002: dominio + triggers append-only (BE.2)
+docs/schemas/                   # JSON Schema de contratos + ejemplos válidos/inválidos (CT.1)
 bin/mister_server.dart         # entrypoint del servidor fuera de la app (supuesto B)
-test/                          # 218 tests: core/, models, repositories, screens, server
+test/                          # 266 tests: core/, contracts, models, repositories, screens, server
 ```
 
 - **Estado:** `AppState` (`ChangeNotifier` vía `provider`) vive en `lib/core/app_state.dart`; `init()` restaura
@@ -93,7 +98,7 @@ test/                          # 218 tests: core/, models, repositories, screens
 
 - **Servidor embebido `shelf` + SQLite WAL** (mismo patrón que Almacén), esquema `mister`, `BEGIN IMMEDIATE`, `PRAGMA foreign_keys`. **BE.1 hecho.** `MisterDatabase` + `MisterServer` con `GET /health`; `bin/mister_server.dart` para el supuesto (B).
 - **Append-only + no borrado** (triggers) para `audit_events`, `recepcion`, `cierre`; inmutabilidad de `CERRADA`. **BE.2 hecho.** `assets/sql/002_mister_domain.sql` + migración v1→v2 en `MisterDatabase`; 13 tests de ejecución real de triggers.
-- **`MisterAuditService`**: hash chain SHA-256 canónico, `verifyChain`, evento por operación, transacción con documento. **BE.3**
+- **`MisterAuditService`**: hash chain SHA-256 canónico, `verifyChain`, evento por operación, transacción con documento. **BE.3 hecho.** `canonical_json.dart` + `hashing.dart` + `MisterAuditService` (`append` dentro de `db.tx`, `verifyChain`, consultas); tamper/huecos detectados y append-only verificado.
 - **API Mister**: `GET/POST` solicitudes, OT, asignaciones, recepción, `GET timeline`, `GET /api/audit/verify`. **BE.4**
 - **Cliente Almacén** `AlmacenClient` (token supervisor propio, renovación, reintento 401): `stock`, `movements`, `brigades`, `dashboard`, health. **Solo lectura. T1.3**
 - **Inventario** espejo read-only + cache local + sync; **conciliación** `conciliar(solicitud, inventario) → completo|parcial|sin_stock`. **INV.1–INV.4**
@@ -102,10 +107,10 @@ test/                          # 218 tests: core/, models, repositories, screens
 
 Detalle, tareas y criterios de aceptación: **[docs/PLAN_MISTER.md](docs/PLAN_MISTER.md)**.
 
-### Backend propio — BE.1/BE.2 (base + dominio)
+### Backend propio — BE.1/BE.2/BE.3 (base + dominio + auditoría)
 
-Supuesto **(A)** del plan: servidor embebido `shelf` + SQLite WAL. La hash chain (BE.3) y las rutas de API
-(BE.4) siguen pendientes; la confirmación senior de §5.1 sigue abierta para esas tareas.
+Supuesto **(A)** del plan: servidor embebido `shelf` + SQLite WAL. La API HTTP (BE.4) sigue pendiente;
+la confirmación senior de §5.1 sigue abierta para esa tarea.
 
 - `lib/server/db.dart`: `MisterDatabase.open(path, {migrations})` aplica `PRAGMA foreign_keys=ON`,
   `journal_mode=WAL`, `synchronous=NORMAL` y `busy_timeout=5000`; usa `BEGIN IMMEDIATE` en `tx()`
@@ -122,6 +127,12 @@ Supuesto **(A)** del plan: servidor embebido `shelf` + SQLite WAL. La hash chain
 - **Triggers (BE.2):** `audit_events`, `recepcion` y `cierre` son append-only (`APPEND_ONLY` en UPDATE/DELETE);
   una OT `CERRADA` no se actualiza ni se borra (`ORDEN_CERRADA`) y sus `ot_item` quedan bloqueados; los
   `hash` de OT y solicitud son inmutables (`HASH_INMUTABLE`). Sin `ON DELETE CASCADE`.
+- **Auditoría (BE.3):** `hash = SHA-256(prevHash \n seq \n occurredAt \n actorId \n action \n
+  entityType \n entityId \n payloadCanónico)`; génesis = 64 ceros; `seq` monotónico. `append(...)` exige
+  estar dentro de `db.tx(...)` (si no, `StateError`) para que el evento y la mutación sean atómicos.
+  `verifyChain()` recomputa cada hash y detecta tamper, `prev_hash` roto, huecos y reordenamiento;
+  las consultas `list`/`forEntity`/`latestForEntity` son de solo lectura. `actor_name` y `correlation_id`
+  no forman parte del hash.
 - `bin/mister_server.dart`: entrypoint aparte (supuesto B). No hay secretos; configuración por argumentos
   o entorno (`MISTER_PORT`, `MISTER_DB`):
 
@@ -207,7 +218,10 @@ Contexto hermano: `E:\samir\Almacen` (`docs/API.md`, `ARQUITECTURA.md`, `FLUJOS.
 
 ## Contratos de archivo/QR brigada ↔ Mister
 
-Formato offline estilo `.mibrigada`. JSON v1. **Nota:** no son `mister.*` archivos en el código aún; contrato propuesto §3.3.
+Formato offline estilo `.mibrigada`. JSON v1. **CT.1 hecho:** los schemas están en `docs/schemas/`
+(`mister.solicitud.schema.json`, `mister.recepcion.schema.json`, `AsignacionEstado.schema.json`) con
+ejemplos válidos e inválidos en `docs/schemas/examples/`; `test/contracts/schemas_test.dart` valida con un
+validador JSON-Schema mínimo sin dependencias nuevas y prueba el round-trip con los modelos DOM.1.
 
 ### `mister.solicitud` v1 (brigada → Mister, solicitud de materiales)
 
@@ -287,20 +301,22 @@ curl http://127.0.0.1:8788/health
 
 ```bash
 flutter analyze   # lints + analizador estático (objetivo: 0 issues)
-flutter test      # suite: core/, models, repositories, screens + smoke de la app
+flutter test      # suite: core/, contracts, models, repositories, screens + smoke de la app
 dart format .     # formateo
 ```
 
 Regla de oro heredada: **`flutter analyze` + `flutter test` verdes por tarea**; `flutter test` **pasa**.
 CI: `.github/workflows/ci.yml` ejecuta `dart format --set-exit-if-changed`, `flutter analyze` y `flutter test`
 en cada push/PR (K.4).
-Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **218 tests verdes**; `dart format` limpio.
+Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **266 tests verdes**; `dart format` limpio.
 Completado del MVP: **T0.1/T0.2/T0.3**, **T1.1/T1.2/T1.3** (read-only), **INV.1/INV.2/INV.3/INV.4**,
 **BR.1/BR.2/BR.3**, shell responsive y permisos base (**PL.1 parcial**), **BE.1** (servidor `shelf` +
 SQLite WAL, `/health`, entrypoint), **BE.2** (tablas de dominio, migración v1→v2 y triggers
-append-only/`CERRADA`) y **DOM.1** (modelos inmutables de §4 con JSON, enums y milésimas `int`).
-Pendiente: **BE.3/BE.4** (hash chain, API), **SO/OT/CL**, cámara QR, offline con outbox (**PL.2**)
-y build por plataforma en CI (**K.4**).
+append-only/`CERRADA`), **DOM.1** (modelos inmutables de §4 con JSON, enums y milésimas `int`),
+**BE.3** (hash chain SHA-256 canónico, `verifyChain`, append atómico) y **CT.1** (JSON Schemas
+`mister.*` + `AsignacionEstado`, ejemplos y tests de contrato).
+Pendiente: **BE.4** (API), **SO/OT/CL**, cámara QR, offline con outbox (**PL.2**)
+y build por plataforma en CI (**K.4**). Revisiones senior §5.1/§5.2 siguen abiertas.
 
 ## Documentación
 

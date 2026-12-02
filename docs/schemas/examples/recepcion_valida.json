@@ -1,0 +1,23 @@
+{
+  "format": "mister.recepcion",
+  "version": 1,
+  "ordenId": "OT-2026-000001",
+  "solicitudId": "SOL-2026-0001",
+  "brigadaId": "BRG-01",
+  "recibidoPor": "Ana Pérez",
+  "recibidoEn": "2026-01-16T08:00:00.000Z",
+  "items": [
+    {
+      "sku": "CEM-42",
+      "nombre": "Cemento gris",
+      "unidad": "SACO",
+      "cantidadMilli": 48000,
+      "recibidoMilli": 48000
+    },
+    {
+      "sku": "VAR-8",
+      "cantidadMilli": 12000,
+      "recibidoMilli": 8000
+    }
+  ]
+}

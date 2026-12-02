@@ -1,0 +1,24 @@
+{
+  "origen": "almacen",
+  "ordenId": "OT-2026-000001",
+  "ordenOrigen": "mister",
+  "asignacionId": "ASG-2026-0007",
+  "estado": "en_preparacion",
+  "items": [
+    {
+      "sku": "CEM-42",
+      "nombre": "Cemento gris",
+      "unidad": "SACO",
+      "cantidadMilli": 48000,
+      "asignadaMilli": 48000,
+      "pendienteMilli": 0
+    },
+    {
+      "sku": "VAR-8",
+      "cantidadMilli": 12000,
+      "asignadaMilli": 8000,
+      "pendienteMilli": 4000
+    }
+  ],
+  "actualizadoEn": "2026-01-15T12:00:00.000Z"
+}

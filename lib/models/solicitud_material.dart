@@ -108,7 +108,13 @@ class SolicitudMaterial {
           .toList(growable: false),
       creadaEn:
           fecha(
-            primerValor(json, const ['creadaEn', 'creada_en', 'createdAt']),
+            primerValor(json, const [
+              'creadaEn',
+              'creada_en',
+              'generadoEn',
+              'generado_en',
+              'createdAt',
+            ]),
           ) ??
           epochUtc,
       hash: texto(primerValor(json, const ['hash'])),

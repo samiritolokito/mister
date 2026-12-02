@@ -1,0 +1,78 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mister.local/schemas/AsignacionEstado.schema.json",
+  "title": "AsignacionEstado",
+  "description": "Estado de asignación intercambiado entre Mister y Almacén (PLAN §3.3). PROPUESTO: el contrato real está pendiente de confirmación senior (§5.2). Cantidades enteras en milésimas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["asignacionId", "estado", "items", "actualizadoEn"],
+  "properties": {
+    "origen": {
+      "description": "Quién emitió el estado.",
+      "enum": ["mister", "almacen"]
+    },
+    "ordenId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ordenOrigen": {
+      "description": "Origen de la OT referenciada.",
+      "enum": ["mister", "almacen"]
+    },
+    "asignacionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "estado": {
+      "description": "Estados de asignación del PLAN §3.3.",
+      "enum": [
+        "pendiente",
+        "reservada",
+        "en_preparacion",
+        "asignada",
+        "enviada",
+        "no_disponible"
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sku", "cantidadMilli", "asignadaMilli"],
+        "properties": {
+          "sku": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "unidad": {
+            "type": "string"
+          },
+          "cantidadMilli": {
+            "description": "Cantidad pedida en milésimas (entero ≥ 0).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "asignadaMilli": {
+            "description": "Cantidad asignada en milésimas (entero ≥ 0).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "pendienteMilli": {
+            "description": "Cantidad pendiente en milésimas (entero ≥ 0); si falta, el modelo la deriva de cantidad - asignada.",
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "actualizadoEn": {
+      "description": "Fecha de actualización ISO-8601 (UTC recomendado).",
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

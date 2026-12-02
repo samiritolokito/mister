@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mister.local/schemas/mister.solicitud.schema.json",
+  "title": "mister.solicitud v1",
+  "description": "Solicitud de materiales brigada → Mister (PLAN §3.3). Cantidades enteras en milésimas; nunca decimales.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "solicitudId",
+    "brigadaId",
+    "generadoEn",
+    "items"
+  ],
+  "properties": {
+    "format": {
+      "description": "Identificador del contrato.",
+      "const": "mister.solicitud"
+    },
+    "version": {
+      "description": "Versión exacta del contrato.",
+      "const": 1
+    },
+    "solicitudId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "brigadaId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generadoEn": {
+      "description": "Fecha de generación ISO-8601 (UTC recomendado).",
+      "type": "string",
+      "format": "date-time"
+    },
+    "notas": {
+      "type": "string"
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sku", "cantidadMilli"],
+        "properties": {
+          "sku": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "unidad": {
+            "type": "string"
+          },
+          "cantidadMilli": {
+            "description": "Cantidad en milésimas (entero ≥ 0).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "notas": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

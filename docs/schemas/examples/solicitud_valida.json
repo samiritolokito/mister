@@ -1,0 +1,23 @@
+{
+  "format": "mister.solicitud",
+  "version": 1,
+  "solicitudId": "SOL-2026-0001",
+  "brigadaId": "BRG-01",
+  "generadoEn": "2026-01-15T10:30:00.000Z",
+  "notas": "Entrega en almacén central",
+  "items": [
+    {
+      "sku": "CEM-42",
+      "nombre": "Cemento gris",
+      "unidad": "SACO",
+      "cantidadMilli": 48000,
+      "notas": ""
+    },
+    {
+      "sku": "VAR-8",
+      "nombre": "Varilla 8mm",
+      "unidad": "UD",
+      "cantidadMilli": 12000
+    }
+  ]
+}

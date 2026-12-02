@@ -262,6 +262,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### BE.3 — `MisterAuditService` hash chain SHA-256 canónico [S] [→BE.2]
 - **id:** BE.3 · **marca:** [→] + **[S]**
+- **estado:** **hecho** (33 tests: `canonical_json`, `hashing`, `mister_audit_service`); **[S] §5.1 pendiente**.
 - **título:** `MisterAuditService`: hash chain SHA-256 canónico (como Almacén), `verifyChain`, evento por operación, transacción con documento.
 - **contexto:** `AuditEvent` §4. `GENESIS`=64 ceros. `hash=SHA-256(prev+\n+seq+\n+occurred+\n+actor+\n+action+\n+entityType+\n+entityId+\n+payloadCanonico)`. `payloadCanonico` = JSON canónico (claves ordenadas, sin espacios; `DateTime` UTC ISO-8601). Reutilizar patrón Almacén read-only `canonical_json.dart`, `hashing.dart`, `audit_service.dart`. Plan BE.3. `crypto`. **No modificar Almacén.**
 - **archivos a tocar:** **nuevo** `lib/core/canonical_json.dart`; **nuevo** `lib/core/hashing.dart`; **nuevo** `lib/server/mister_audit_service.dart`; **nuevo** `test/core/canonical_json_test.dart`, `test/core/hashing_test.dart`, `test/server/mister_audit_service_test.dart`. (Copiar patrón; **no** importar cross-package.)
@@ -308,6 +309,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### CT.1 — Contratos JSON Schema `mister.*` + `AsignacionEstado` [∥→DOM.1]
 - **id:** CT.1 · **marca:** [∥] (plan K.2 "contrato JSON schemas" asignable a junior)
+- **estado:** **hecho** (schemas + ejemplos en `docs/schemas/`, 15 tests en `test/contracts/schemas_test.dart`); **contrato `AsignacionEstado` propuesto, [S] §5.2 pendiente**.
 - **título:** JSON Schemas `mister.solicitud` v1, `mister.recepcion` v1, `AsignacionEstado`, + ejemplos + tests.
 - **contexto:** §3.3 + §4 plan. Solicitud brigada→Mister; recepción brigada→Mister; `AsignacionEstado` Almacén→Mister (**propuesto; senior confirma §5.2**). `cantidadMilli` int. `format`/`version`.
 - **archivos a tocar:** **nuevos** `docs/schemas/mister.solicitud.schema.json`, `docs/schemas/mister.recepcion.schema.json`, `docs/schemas/AsignacionEstado.schema.json`, `docs/schemas/examples/*.json`; **nuevo** `test/contracts/schemas_test.dart`. (Sin dep nueva; validar ejemplos contra parser DOM.1; si se añade `json_schema`, `[S]`.)
