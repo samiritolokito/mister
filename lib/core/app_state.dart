@@ -16,6 +16,8 @@ import 'api_service.dart';
 import 'auth_service.dart';
 import 'brigada_repository.dart';
 import 'inventario_repository.dart';
+import 'outbox.dart';
+import 'outbox_prefs.dart';
 
 /// Estado global de Mister.
 class AppState extends ChangeNotifier {
@@ -25,6 +27,7 @@ class AppState extends ChangeNotifier {
     almacen = AlmacenClient(this.api);
     inventario = InventarioRepository(almacen);
     brigadas = BrigadaRepository(almacen);
+    outbox = Outbox(storage: SharedPreferencesOutboxStorage());
   }
 
   /// Cliente HTTP de sesión.
@@ -41,6 +44,9 @@ class AppState extends ChangeNotifier {
 
   /// Repositorio de brigadas (store propio + sync).
   late final BrigadaRepository brigadas;
+
+  /// Cola de salida offline (PL.2): recepciones/solicitudes pendientes.
+  late final Outbox outbox;
 
   /// `true` cuando [init] terminó (haya o no sesión).
   bool ready = false;

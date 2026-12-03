@@ -338,6 +338,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### SO.2 — Pantalla recepción de solicitud + validación [→SO.1,BE.4]
 - **id:** SO.2 · **marca:** [→]
+- **estado:** **hecho** (`SolicitudScreen`: importar JSON/QR, manual, vista previa, validación y envío; 6 widget tests).
 - **título:** Pantalla **recepción de solicitud** + validación.
 - **contexto:** UI español; importar archivo/QR/manual; revisar items; validar; enviar a BE.4. Plan SO.2.
 - **archivos a tocar:** **nuevo** `lib/screens/solicitud_screen.dart`; **nuevo** `test/screens/solicitud_screen_test.dart`. (Scanner cámara se conecta PL.1; `file_picker`/`mobile_scanner` dependencia indicada allí.) No tocar dominio.
@@ -350,6 +351,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### OT.1 — Crear OT Mister desde solicitud (+conciliación) [→SO.1,INV.4,BE.4]
 - **id:** OT.1 · **marca:** [→]
+- **estado:** **hecho** (`OtService.crearDesdeSolicitud`, 17 tests de `ot_service`).
 - **título:** Crear **OT Mister** desde solicitud (+conciliación), `folio`, `scheduledFor`, items.
 - **contexto:** **OT Mister** (origen `mister`); **OT puede originarse también en Almacén** (ver OT.1b). Estados §4.1 `solicitud_recibida→conciliada→orden_creada`. `OrdenTrabajo`/`OtItem` DOM.1. Conciliación INV.4 read-only. Plan OT.1. Esta tarea no crea OT en Almacén.
 - **archivos a tocar:** **nuevo** `lib/core/ot_service.dart`; `lib/server/routes.dart` (BE.4 `POST /api/ot`); **nuevo** `test/core/ot_service_test.dart`. (UI mínima opcional; no tocar CL.)
@@ -362,6 +364,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### OT.1b — Ingerir/sincronizar OT originada en Almacén (origen `almacen`) [→BE.4,T1.3,CT.1] [S]
 - **id:** OT.1b · **marca:** [→] + **[S]**
+- **estado:** **hecho** en dominio (`OtService.ingestarDesdeAlmacen`; idempotente, `CERRADA` protegida); canal/sync §5.4 sigue **[S]**.
 - **título:** **OT puede originarse en Almacén**; ingerir/sincronizar y normalizar sin duplicar.
 - **contexto:** **La OT puede originarse tanto en Mister como en Almacén.** OT en Almacén vía `GET /api/work-orders*` + `/api/dispatches*`. `OrdenTrabajo.origen=almacen`, `almacenRef`. Canal/sync §5.4 senior. Mister no crea OT en Almacén; inventario read-only. Plan OT.1b.
 - **archivos a tocar:** `lib/core/ot_service.dart`; `lib/server/routes.dart`; **nuevo** `test/core/ot_ingest_test.dart`.
@@ -374,6 +377,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### OT.2 — Asignar recursos a brigada; `asignadaMilli`; resto pendiente [→OT.1,BR.3,BE.4] (asignación)
 - **id:** OT.2 · **marca:** [→]
+- **estado:** **hecho** (`OtService.asignar`, reserva parcial propia, `POST /api/asignaciones`).
 - **título:** **Asignar recursos** a brigada; `asignadaMilli` por item; resto `pendiente`.
 - **contexto:** `Asignacion` §4; estado `orden_creada→asignacion_enviada`; **sin stock suficiente → reservar parcial + resto pendiente**; `asignadoMilli`/`pendienteMilli` INV.4; inventario read-only; **reserva propia Mister** (§5.3 supuesto). Plan OT.2.
 - **archivos a tocar:** `lib/core/ot_service.dart`; `lib/server/routes.dart`; **nuevo** `test/core/asignacion_test.dart`. (No tocar Almacén.)
@@ -386,6 +390,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### OT.3 — `AsignacionEstado` originado por Mister y Almacén; recibir + emitir + unificar [→OT.2,BE.4,CT.1] [S]
 - **id:** OT.3 · **marca:** [→] + **[S]**
+- **estado:** **hecho** con contrato propuesto (`OtService.aplicarEstado`, `POST /api/asignaciones/estado`; idempotente); **contrato/canal §5.2 sigue [S]**.
 - **título:** **Estado de asignación originado por ambos** (`AsignacionEstado`); recibir + emitir + unificar `Asignacion`.
 - **contexto:** §3.3 + **§5.2**; **origen `mister|almacen`**; propuesto `{origen,ordenId?,ordenOrigen?,asignacionId,estado,items[],actualizadoEn}`; `estado ∈ {pendiente,reservada,en_preparacion,asignada,enviada,no_disponible}`; **esquema/canal a confirmar**; canal API/webhook/polling/archivo senior; **OT puede originarse en ambos**; Mister no escribe inventario. Plan OT.3 `[contrato §3.3]`. CT.1 schema propuesto. **[S] senior confirma antes de cerrar.**
 - **archivos a tocar:** `lib/core/ot_service.dart`; `lib/server/routes.dart`; `lib/models/asignacion.dart`; `lib/models/asignacion_estado.dart`; **nuevo** `test/core/asignacion_estado_test.dart`. Sin tocar Almacén.
@@ -402,6 +407,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### CL.1 — Registrar notificación de recepción de la brigada [→OT.1,BE.4,CT.1]
 - **id:** CL.1 · **marca:** [→]
+- **estado:** **hecho** (`recepcion_parser.dart` estricto + hash de evidencia + fixtures; `POST /api/recepcion` idempotente).
 - **título:** Registrar **notificación de recepción** (archivo/QR `mister.recepcion` v1 o manual) de la brigada.
 - **contexto:** `Recepcion` §4 append-only + hash; contrato §3.3 `mister.recepcion` v1; **cierre solo si la brigada notifica recepción**; **no exige confirmación extra de Almacén**; append-only; audit. Plan CL.1. §5.4 credencial brigada senior. No tocar Almacén.
 - **archivos a tocar:** **nuevo** `lib/core/recepcion_parser.dart`; `lib/core/ot_service.dart`; `lib/server/routes.dart`; **nuevo** `test/core/recepcion_parser_test.dart`, `test/fixtures/mister.recepcion/*.json`.
@@ -414,6 +420,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### CL.2 — Cierre inmutable [→CL.1,BE.2,BE.3,BE.4] [S]
 - **id:** CL.2 · **marca:** [→] + **[S]**
+- **estado:** **hecho** (`OtService.cerrar` + `POST/GET /api/cierre`; append-only por triggers BE.2; **[S]** revisión senior).
 - **título:** **Cierre inmutable**: solo si brigada notifica recepción; `CERRADA`; append-only + hash; bloquear edición; corrección = nuevo evento.
 - **contexto:** §4.1 + §8 + BE.2/BE.3. **Cierre solo si la brigada notifica recepción** (CL.1); no exige confirmación extra de Almacén. Resto pendiente → **PARCIAL** o **cierre parcial explícito**. Una vez `CERRADA`, no se edita; corrección = **nuevo evento/nota**, nunca mutación. `Recepcion`/`Cierre` append-only + hash. Plan CL.2 **[S]**.
 - **archivos a tocar:** `lib/core/ot_service.dart`; `lib/server/mister_audit_service.dart`; `lib/server/routes.dart`; `lib/server/schema.sql` (triggers BE.2); **nuevo** `test/core/cierre_inmutable_test.dart`, `test/server/cierre_trigger_test.dart`.
@@ -427,6 +434,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### CL.3 — Historial/timeline OT + verificación de cadena [→CL.1,CL.2,BE.4]
 - **id:** CL.3 · **marca:** [→]
+- **estado:** **hecho** (`TimelineScreen` + `GET /api/ot/:id/timeline`, badge de cadena; `test/server/timeline_test.dart`).
 - **título:** Historial/timeline de OT + verificación de cadena.
 - **contexto:** `GET timeline` BE.4; `GET /api/audit/verify` BE.3; append-only eventos; `AuditEvent` §4. Plan CL.3.
 - **archivos a tocar:** `lib/server/routes.dart`; **nuevo** `lib/screens/timeline_screen.dart`; **nuevo** `test/screens/timeline_screen_test.dart`, `test/server/timeline_test.dart`.
@@ -456,6 +464,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### PL.2 — Offline capaz [→PL.1,CL.1,INV.2,BR.2] (evaluar)
 - **id:** PL.2 · **marca:** [→] (plan: *evaluar*)
+- **estado:** **base hecha** (`Outbox` FIFO persistente, idempotente por `kind+id`, hash, reintentos; 14 tests). Canal/conflictos §5.4 siguen **[S]**.
 - **título:** Offline capaz: cache inventario/brigadas, **cola de salida** para recepción, sync al reconectar.
 - **contexto:** §1.1 offline estilo `.mibrigada`; brigada offline; cache read-only; cola salida recepción; sync reconexión. Plan PL.2 **evaluar**. No romper inmutabilidad/hash; no duplicar recepción (idempotencia CL.1/BE.4).
 - **archivos a tocar:** `lib/repositories/*` (cache); **nuevo** `lib/core/outbox.dart`; `test/core/outbox_test.dart`. **[S]** si se activa.
@@ -490,6 +499,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### K.3 — Tests: unit, widget, integración; golden; cobertura [→...]
 - **id:** K.3 · **marca:** [→]
+- **estado:** **parcial**: unit/widget/integración verdes (366 tests; flujo SO→OT→AS→CL en `test/integration/`); golden snapshots pendientes de aprobación senior.
 - **título:** Tests: **unit** (conciliación, hash chain, parsers), **widget**, **integración**; **golden**; cobertura.
 - **contexto:** Plan K.3. Además tests por tarea. `test/widget_test.dart` trivial hoy. **No romper tests existentes.** `flutter test`. Cobertura `flutter test --coverage`.
 - **archivos a tocar:** `test/**`; `test/widget_test.dart` (mantener/extender); **nuevo** `test/goldens/**`; no tocar `lib/` salvo seams inyectables **[S]**.

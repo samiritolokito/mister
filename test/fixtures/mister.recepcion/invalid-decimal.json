@@ -1,0 +1,15 @@
+{
+  "format": "mister.recepcion",
+  "version": 1,
+  "ordenId": "OT-2026-000001",
+  "brigadaId": "BRG-01",
+  "recibidoPor": "Ana Pérez",
+  "recibidoEn": "2026-02-10T09:00:00Z",
+  "items": [
+    {
+      "sku": "CEM-42",
+      "cantidadMilli": 48000.5,
+      "recibidoMilli": 48000
+    }
+  ]
+}

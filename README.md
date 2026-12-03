@@ -47,6 +47,10 @@ lib/
 │   ├── canonical_json.dart    # JSON canónico (claves ordenadas, UTC ISO-8601) (BE.3)
 │   ├── hashing.dart           # SHA-256 + hash chain de auditoría (BE.3)
 │   ├── solicitud_parser.dart  # parser estricto mister.solicitud v1 + hash de evidencia (SO.1)
+│   ├── recepcion_parser.dart  # parser estricto mister.recepcion v1 (CL.1)
+│   ├── ot_service.dart        # OT: crear/ingerir/asignar/estado/cierre (OT.1–OT.3, CL.2)
+│   ├── outbox.dart            # cola de salida offline FIFO + reintentos (PL.2)
+│   ├── outbox_prefs.dart      # persistencia de la outbox en SharedPreferences (PL.2)
 │   └── formato.dart           # milésimas int → texto (sin double)
 ├── models/
 │   ├── inventario_item.dart   # espejo read-only de Almacén (INV.1)
@@ -70,6 +74,8 @@ lib/
 │   ├── dashboard_screen.dart  # dashboard: GET /api/dashboard
 │   ├── inventario_screen.dart # lista, búsqueda, alertas, refresh (INV.3)
 │   ├── brigadas_screen.dart   # lista, detalle, CRUD local, sync (BR.3)
+│   ├── solicitud_screen.dart  # importar/validar/enviar mister.solicitud (SO.2)
+│   ├── timeline_screen.dart   # historial OT + badge de cadena (CL.3)
 │   └── cuenta_screen.dart     # sesión, servidor, cerrar sesión
 ├── server/
 │   ├── db.dart                # SQLite WAL + FK + migraciones (user_version) (BE.1/BE.2)
@@ -82,7 +88,7 @@ assets/sql/001_mister_schema.sql  # esquema 001: infraestructura (settings)
 assets/sql/002_mister_domain.sql  # esquema 002: dominio + triggers append-only (BE.2)
 docs/schemas/                   # JSON Schema de contratos + ejemplos válidos/inválidos (CT.1)
 bin/mister_server.dart         # entrypoint del servidor fuera de la app (supuesto B)
-test/                          # 283 tests: core/, contracts, models, repositories, screens, server
+test/                          # 366 tests: core/, contracts, integration, models, repositories, screens, server
 ```
 
 - **Estado:** `AppState` (`ChangeNotifier` vía `provider`) vive en `lib/core/app_state.dart`; `init()` restaura
@@ -107,7 +113,7 @@ test/                          # 283 tests: core/, contracts, models, repositori
 - **Cliente Almacén** `AlmacenClient` (token supervisor propio, renovación, reintento 401): `stock`, `movements`, `brigades`, `dashboard`, health. **Solo lectura. T1.3**
 - **Inventario** espejo read-only + cache local + sync; **conciliación** `conciliar(solicitud, inventario) → completo|parcial|sin_stock`. **INV.1–INV.4**
 - **Brigadas** `BrigadaRepository`: store propio + sync `/api/brigades`. **BR.1–BR.3**
-- **Offline capaz**: cache inventario/brigadas, cola de salida para recepción, sync al reconectar. **PL.2**
+- **Offline capaz**: cache inventario/brigadas + **outbox FIFO** para recepciones/solicitudes, idempotente por `kind+id`, hash conservado, reintentos y sync al reconectar. **PL.2 (base).**
 
 Detalle, tareas y criterios de aceptación: **[docs/PLAN_MISTER.md](docs/PLAN_MISTER.md)**.
 
@@ -140,8 +146,9 @@ abierta; el contrato/canal de `AsignacionEstado` (§5.2) también.
 - **API (BE.4):** montada en `lib/server/routes.dart` bajo `/api`:
   - `GET/POST /api/solicitudes`, `GET /api/solicitudes/:id`
   - `GET/POST /api/ot`, `GET /api/ot/:id`, `GET /api/ot/:id/timeline`
-  - `GET/POST /api/asignaciones`, `GET /api/asignaciones/:id`
+  - `GET/POST /api/asignaciones`, `GET /api/asignaciones/:id`, `POST /api/asignaciones/estado`
   - `POST /api/recepcion`, `GET /api/recepcion`, `GET /api/recepcion/:id`
+  - `POST /api/cierre`, `GET /api/cierre`, `GET /api/cierre/:id`
   - `GET /api/audit`, `GET /api/audit/verify`
   - Errores `{code, message}` en español; `POST` idempotente por id; sin borrado; una OT `CERRADA`
     devuelve `409 ORDEN_CERRADA`. Actor por `x-mister-actor`/`x-mister-actor-name` (o `actorId` del body);
@@ -259,7 +266,7 @@ validador JSON-Schema mínimo sin dependencias nuevas y prueba el round-trip con
 }
 ```
 
-Recepción por **archivo / QR / manual**; evidencia original + SHA-256. Recepción completa (o cierre parcial explícito) ⇒ `CERRADA`. **SO.1 hecho** (parser estricto + repositorio idempotente); **CL.1/CL.2** pendientes.
+Recepción por **archivo / QR / manual**; evidencia original + SHA-256; `recibidoMilli ≤ cantidadMilli` y cantidades enteras. Recepción completa (o cierre parcial explícito) ⇒ `CERRADA`/`PARCIAL` inmutable. **CL.1/CL.2 hechos** (parser estricto + `POST/GET /api/cierre`); **SO.2** importa/valida/envía y **CL.3** muestra el timeline con badge de cadena.
 
 ## Plataformas
 
@@ -267,7 +274,7 @@ Recepción por **archivo / QR / manual**; evidencia original + SHA-256. Recepci�
 `android/`, `ios/`, `windows/`, `macos/`, `linux/`, `web/`. Un `main.dart` + `AppShell` responsive
 (`NavigationBar` en móvil, `NavigationRail` ≥ 900 px en escritorio). Permisos base: Android `INTERNET` +
 `ACCESS_NETWORK_STATE` + cleartext LAN `:8787`; iOS ATS `NSAllowsLocalNetworking` + descripción de red local;
-macOS `network.client`. Cámara QR y offline con outbox pendientes (**PL.1/PL.2**).
+macOS `network.client`. Cámara QR nativa pendiente (**PL.1**); offline con **outbox** base implementada (**PL.2**).
 Build web verificado (`flutter build web --release`).
 
 ## Requisitos
@@ -326,17 +333,20 @@ dart format .     # formateo
 Regla de oro heredada: **`flutter analyze` + `flutter test` verdes por tarea**; `flutter test` **pasa**.
 CI: `.github/workflows/ci.yml` ejecuta `dart format --set-exit-if-changed`, `flutter analyze` y `flutter test`
 en cada push/PR (K.4).
-Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **305 tests verdes**; `dart format` limpio.
+Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **366 tests verdes**; `dart format` limpio.
 Completado del MVP: **T0.1/T0.2/T0.3**, **T1.1/T1.2/T1.3** (read-only), **INV.1/INV.2/INV.3/INV.4**,
 **BR.1/BR.2/BR.3**, shell responsive y permisos base (**PL.1 parcial**), **BE.1** (servidor `shelf` +
 SQLite WAL, `/health`, entrypoint), **BE.2** (tablas de dominio, migración v1→v2 y triggers
 append-only/`CERRADA`), **DOM.1** (modelos inmutables de §4 con JSON, enums y milésimas `int`),
 **BE.3** (hash chain SHA-256 canónico, `verifyChain`, append atómico), **CT.1** (JSON Schemas
 `mister.*` + `AsignacionEstado`, ejemplos y tests de contrato), **BE.4** (API `/api` con solicitudes,
-OT, asignaciones, recepción, timeline y verificación de auditoría) y **SO.1** (importación
-archivo/QR `mister.solicitud` v1, evidencia y SHA-256).
-Pendiente: **SO.2/OT/CL**, cámara QR, offline con outbox (**PL.2**)
-y build por plataforma en CI (**K.4**). Revisiones senior §5.1/§5.2 siguen abiertas.
+OT, asignaciones, recepción, cierre, timeline y verificación de auditoría), **SO.1/SO.2** (parser +
+repositorio idempotente + pantalla de importación/validación/envío), **OT.1/OT.1b/OT.2/OT.3**
+(crear/ingerir/asignar con reserva parcial y unificar `AsignacionEstado`), **CL.1/CL.2/CL.3**
+(recepción, cierre inmutable y timeline con verificación) y **PL.2** (outbox FIFO persistente
+idempotente con reintentos).
+Pendiente: cámara QR nativa (**PL.1**), build por plataforma en CI (**K.4**), golden snapshots (**K.3**)
+y revisiones senior §5.1/§5.2/§5.4.
 
 ## Documentación
 

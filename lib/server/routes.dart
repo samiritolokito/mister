@@ -10,6 +10,7 @@ import '../core/hashing.dart';
 import '../models/asignacion.dart';
 import '../models/asignacion_estado.dart';
 import '../models/asignacion_item.dart';
+import '../models/cierre.dart';
 import '../models/model_json.dart';
 import '../models/orden_trabajo.dart';
 import '../models/origen.dart';
@@ -112,6 +113,10 @@ extension _MisterApiRoutes on MisterApi {
       })
       ..get('/asignaciones', (Request request) => _listAsignaciones(request))
       ..post('/asignaciones', (Request request) => _crearAsignacion(request))
+      ..post(
+        '/asignaciones/estado',
+        (Request request) => _aplicarEstadoAsignacion(request),
+      )
       ..get('/asignaciones/<id>', (Request request, String id) {
         return jsonResponse(_asignacionJson(id));
       })
@@ -119,6 +124,11 @@ extension _MisterApiRoutes on MisterApi {
       ..get('/recepcion', (Request request) => _listRecepciones(request))
       ..get('/recepcion/<id>', (Request request, String id) {
         return jsonResponse(_recepcionJson(id));
+      })
+      ..post('/cierre', (Request request) => _crearCierre(request))
+      ..get('/cierre', (Request request) => _listCierres(request))
+      ..get('/cierre/<id>', (Request request, String id) {
+        return jsonResponse(_cierreJson(id));
       })
       ..get('/audit', (Request request) => _listAuditoria(request))
       ..get('/audit/verify', (Request request) {
@@ -637,10 +647,86 @@ extension _MisterApiRoutes on MisterApi {
     return asignacion.toJson();
   }
 
+  /// OT.3: aplica un `AsignacionEstado` (Mister o Almacén) de forma idempotente.
+  Future<Response> _aplicarEstadoAsignacion(Request request) async {
+    final json = await _readJson(request);
+    final actor = _actor(request, json);
+    final id = _requeridoTexto(json, const [
+      'asignacionId',
+      'asignacion_id',
+    ], 'asignacionId');
+    final existente = db.selectOne(
+      'SELECT * FROM asignacion WHERE id = ?',
+      <Object?>[id],
+    );
+    if (existente == null) {
+      throw MisterApiException(
+        'ASIGNACION_NO_ENCONTRADA',
+        'No existe la asignación "$id".',
+        status: 422,
+      );
+    }
+
+    final actualizadoEn = _fecha(json, const [
+      'actualizadoEn',
+      'actualizado_en',
+      'updatedAt',
+    ]);
+    final previo = fecha(existente['actualizada_en']);
+    if (previo != null && !actualizadoEn.isAfter(previo)) {
+      return jsonResponse(_asignacionJson(id));
+    }
+
+    final estado = _estadoAsignacion(json);
+    final estadoAlmacen = estado == EstadoAsignacion.noDisponible
+        ? EstadoAsignacion.pendiente
+        : estado;
+    final items = json['items'] == null ? null : _itemsAsignacion(json);
+    final almacenRef =
+        _textoOpcional(json, const ['almacenRef', 'almacen_ref']) ??
+        existente['almacen_ref'];
+    final origen = _origen(json, const [
+      'origen',
+      'origin',
+    ], porDefecto: OrigenRegistro.almacen);
+
+    db.tx<void>(() {
+      db.execute(
+        'UPDATE asignacion SET estado = ?, items_json = ?, almacen_ref = ?, '
+        'actualizada_en = ?, origen = ? WHERE id = ?',
+        <Object?>[
+          estadoAlmacen.wire,
+          items == null
+              ? existente['items_json']
+              : canonicalJson([for (final item in items) item.toJson()]),
+          almacenRef,
+          actualizadoEn.toIso8601String(),
+          origen.wire,
+          id,
+        ],
+      );
+      audit.append(
+        actorId: actor.id,
+        actorName: actor.name,
+        action: 'asignacion.estado',
+        entityType: 'asignacion',
+        entityId: id,
+        payload: <String, Object?>{
+          'asignacionId': id,
+          'estado': estadoAlmacen.wire,
+          'origen': origen.wire,
+          'actualizadoEn': actualizadoEn.toIso8601String(),
+        },
+        correlationId: _correlationId(request),
+      );
+    });
+
+    return jsonResponse(_asignacionJson(id));
+  }
+
   // -------------------------------------------------------------------------
   // Recepción
   // -------------------------------------------------------------------------
-
   Future<Response> _crearRecepcion(Request request) async {
     final json = await _readJson(request);
     final actor = _actor(request, json);
@@ -858,6 +944,207 @@ extension _MisterApiRoutes on MisterApi {
     );
     return recepcion.toJson();
   }
+
+  // -------------------------------------------------------------------------
+  // Cierre inmutable (CL.2)
+  // -------------------------------------------------------------------------
+
+  Future<Response> _crearCierre(Request request) async {
+    final json = await _readJson(request);
+    final actor = _actor(request, json);
+    final id = _idOf(json, const ['id', 'cierreId', 'cierre_id']);
+    if (_existeCierre(id)) {
+      return jsonResponse(_cierreJson(id));
+    }
+
+    final ordenId = _requeridoTexto(json, const [
+      'ordenId',
+      'orden_id',
+      'orderId',
+    ], 'ordenId');
+    final recepcionId = _requeridoTexto(json, const [
+      'recepcionId',
+      'recepcion_id',
+    ], 'recepcionId');
+    final parcialExplicito =
+        json['parcialExplicito'] == true || json['parcial_explicito'] == true;
+    final cerradoPor =
+        _textoOpcional(json, const ['cerradoPor', 'cerrado_por']) ??
+        (actor.name.isEmpty ? actor.id : actor.name);
+    final cerradaEn = _fecha(json, const [
+      'cerradaEn',
+      'cerrada_en',
+      'closedAt',
+    ]);
+
+    final orden = _exigirOrden(ordenId);
+    if (orden['estado'] == 'CERRADA' || orden['estado'] == 'PARCIAL') {
+      throw const MisterApiException(
+        'ORDEN_CERRADA',
+        'La OT ya está cerrada y no admite cambios.',
+        status: 409,
+      );
+    }
+    final recepcion = db.selectOne(
+      'SELECT * FROM recepcion WHERE id = ?',
+      <Object?>[recepcionId],
+    );
+    if (recepcion == null) {
+      throw MisterApiException(
+        'RECEPCION_NO_ENCONTRADA',
+        'No existe la recepción "$recepcionId".',
+        status: 422,
+      );
+    }
+    if (recepcion['orden_id'] != ordenId) {
+      throw const MisterApiException(
+        'RECEPCION_NO_PERTENECE',
+        'La recepción no pertenece a la OT.',
+        status: 422,
+      );
+    }
+
+    final items = db.selectMaps(
+      'SELECT * FROM ot_item WHERE orden_id = ? ORDER BY orden ASC',
+      <Object?>[ordenId],
+    );
+    var totalPendiente = 0;
+    for (final item in items) {
+      totalPendiente += math.max(
+        0,
+        (item['cantidad_milli']! as int) - (item['recibida_milli']! as int),
+      );
+    }
+    if (totalPendiente > 0 && !parcialExplicito) {
+      throw const MisterApiException(
+        'RECEPCION_INCOMPLETA',
+        'La recepción está incompleta; use cierre parcial explícito.',
+        status: 422,
+      );
+    }
+
+    final estado = totalPendiente == 0
+        ? EstadoCierre.cerrada
+        : EstadoCierre.parcial;
+    final brigadaId = orden['brigada_id']! as String;
+    final resumen = <String, Object?>{
+      'items': [
+        for (final item in items)
+          <String, Object?>{
+            'sku': item['sku'],
+            'cantidadMilli': item['cantidad_milli'],
+            'recibidaMilli': item['recibida_milli'],
+            'pendienteMilli': math.max(
+              0,
+              (item['cantidad_milli']! as int) -
+                  (item['recibida_milli']! as int),
+            ),
+          },
+      ],
+      'totalPendienteMilli': totalPendiente,
+    };
+    final hash = computeDocumentHash(<String, Object?>{
+      'id': id,
+      'ordenId': ordenId,
+      'recepcionId': recepcionId,
+      'brigadaId': brigadaId,
+      'estado': estado.wire,
+      'cerradaEn': cerradaEn.toIso8601String(),
+      'cerradoPor': cerradoPor,
+      'resumen': resumen,
+      'totalPendienteMilli': totalPendiente,
+    });
+
+    db.tx<void>(() {
+      db.execute(
+        'INSERT INTO cierre '
+        '(id, orden_id, recepcion_id, brigada_id, estado, cerrada_en, '
+        'cerrado_por, resumen_json, total_pendiente_milli, hash) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        <Object?>[
+          id,
+          ordenId,
+          recepcionId,
+          brigadaId,
+          estado.wire,
+          cerradaEn.toIso8601String(),
+          cerradoPor,
+          canonicalJson(resumen),
+          totalPendiente,
+          hash,
+        ],
+      );
+      db.execute(
+        'UPDATE orden_trabajo SET estado = ?, actualizada_en = ? WHERE id = ?',
+        <Object?>[estado.wire, cerradaEn.toIso8601String(), ordenId],
+      );
+      audit.append(
+        actorId: actor.id,
+        actorName: actor.name,
+        action: 'cierre.registrado',
+        entityType: 'orden_trabajo',
+        entityId: ordenId,
+        payload: <String, Object?>{
+          'cierreId': id,
+          'ordenId': ordenId,
+          'recepcionId': recepcionId,
+          'estado': estado.wire,
+          'totalPendienteMilli': totalPendiente,
+          'hash': hash,
+        },
+        correlationId: _correlationId(request),
+      );
+    });
+
+    return jsonResponse(_cierreJson(id), status: 201);
+  }
+
+  Response _listCierres(Request request) {
+    final ordenId = request.url.queryParameters['ordenId'];
+    final where = <String>[];
+    final params = <Object?>[];
+    if (ordenId != null && ordenId.isNotEmpty) {
+      where.add('orden_id = ?');
+      params.add(ordenId);
+    }
+    final rows = db.selectMaps(
+      'SELECT id FROM cierre '
+      '${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')} '}'
+      'ORDER BY cerrada_en DESC, id DESC LIMIT ?',
+      <Object?>[...params, _limite(request)],
+    );
+    return jsonResponse({
+      'items': [for (final row in rows) _cierreJson(row['id']! as String)],
+    });
+  }
+
+  Map<String, Object?> _cierreJson(String id) {
+    final row = db.selectOne('SELECT * FROM cierre WHERE id = ?', <Object?>[
+      id,
+    ]);
+    if (row == null) {
+      throw const MisterApiException(
+        'NO_ENCONTRADO',
+        'Cierre no encontrado.',
+        status: 404,
+      );
+    }
+    return Cierre(
+      id: row['id']! as String,
+      ordenId: row['orden_id']! as String,
+      recepcionId: row['recepcion_id']! as String,
+      brigadaId: row['brigada_id']! as String,
+      estado: EstadoCierre.desde(row['estado']),
+      cerradaEn: fecha(row['cerrada_en']) ?? epochUtc,
+      cerradoPor: (row['cerrado_por'] as String?) ?? '',
+      resumen: mapa(jsonDecode(row['resumen_json']! as String)),
+      totalPendienteMilli: (row['total_pendiente_milli'] as int?) ?? 0,
+      hash: row['hash']! as String,
+    ).toJson();
+  }
+
+  bool _existeCierre(String id) =>
+      db.selectOne('SELECT id FROM cierre WHERE id = ?', <Object?>[id]) != null;
 
   // -------------------------------------------------------------------------
   // Auditoría

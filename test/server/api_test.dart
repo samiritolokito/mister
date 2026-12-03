@@ -401,6 +401,197 @@ void main() {
     });
   });
 
+  group('asignación: estado (OT.3)', () {
+    Future<void> preparar() async {
+      await crearSolicitudYOrden();
+      expect(
+        (await send('POST', '/api/asignaciones', asignacion())).status,
+        201,
+      );
+    }
+
+    test('aplica estado de Almacén y es idempotente por fecha', () async {
+      await preparar();
+
+      final estado = <String, Object?>{
+        'asignacionId': 'ASG-1',
+        'ordenId': 'OT-1',
+        'estado': 'asignada',
+        'origen': 'almacen',
+        'actualizadoEn': '2030-02-10T10:00:00Z',
+      };
+      final res = await send('POST', '/api/asignaciones/estado', estado);
+      expect(res.status, 200);
+      expect((res.body as Map)['estado'], 'asignada');
+      expect((res.body as Map)['origen'], 'almacen');
+
+      final auditoria = db.selectOne('SELECT COUNT(*) AS n FROM audit_events');
+      final repetido = await send('POST', '/api/asignaciones/estado', estado);
+      expect(repetido.status, 200);
+      expect(
+        db.selectOne('SELECT COUNT(*) AS n FROM audit_events')?['n'],
+        auditoria?['n'],
+      );
+    });
+
+    test(
+      'no retrocede con fechas anteriores y no_disponible → pendiente',
+      () async {
+        await preparar();
+
+        await send('POST', '/api/asignaciones/estado', <String, Object?>{
+          'asignacionId': 'ASG-1',
+          'estado': 'enviada',
+          'actualizadoEn': '2030-02-10T10:00:00Z',
+        });
+        final atras = await send(
+          'POST',
+          '/api/asignaciones/estado',
+          <String, Object?>{
+            'asignacionId': 'ASG-1',
+            'estado': 'reservada',
+            'actualizadoEn': '2030-02-10T09:00:00Z',
+          },
+        );
+        expect((atras.body as Map)['estado'], 'enviada');
+
+        final sinStock = await send(
+          'POST',
+          '/api/asignaciones/estado',
+          <String, Object?>{
+            'asignacionId': 'ASG-1',
+            'estado': 'no_disponible',
+            'actualizadoEn': '2030-02-10T11:00:00Z',
+          },
+        );
+        expect((sinStock.body as Map)['estado'], 'pendiente');
+      },
+    );
+
+    test('asignación inexistente → 422', () async {
+      final res = await send(
+        'POST',
+        '/api/asignaciones/estado',
+        <String, Object?>{'asignacionId': 'NO-EXISTE', 'estado': 'asignada'},
+      );
+      expect(res.status, 422);
+      expect((res.body as Map)['code'], 'ASIGNACION_NO_ENCONTRADA');
+    });
+  });
+
+  group('cierre inmutable (CL.2)', () {
+    Map<String, Object?> cierre({
+      String id = 'CIE-1',
+      String ordenId = 'OT-1',
+      String? recepcionId,
+      bool parcial = false,
+    }) => <String, Object?>{
+      'id': id,
+      'ordenId': ordenId,
+      'recepcionId': recepcionId,
+      'parcialExplicito': parcial,
+      'cerradoPor': 'Supervisor',
+      'cerradaEn': '2026-02-10T12:00:00Z',
+    };
+
+    test('recepción completa cierra CERRADA con hash y audita', () async {
+      await crearSolicitudYOrden();
+      expect(
+        (await send(
+          'POST',
+          '/api/recepcion',
+          recepcion(recibido: 48000),
+        )).status,
+        201,
+      );
+
+      final res = await send(
+        'POST',
+        '/api/cierre',
+        cierre(recepcionId: 'REC-1'),
+      );
+      expect(res.status, 201);
+      final body = res.body as Map<String, Object?>;
+      expect(body['estado'], 'CERRADA');
+      expect(body['totalPendienteMilli'], 0);
+      expect(isSha256Hex(body['hash']! as String), isTrue);
+      expect(body['recepcionId'], 'REC-1');
+
+      final ot =
+          (await send('GET', '/api/ot/OT-1')).body as Map<String, Object?>;
+      expect(ot['estado'], 'CERRADA');
+
+      final lista = await send('GET', '/api/cierre?ordenId=OT-1');
+      expect((lista.body as Map)['items'], hasLength(1));
+
+      final repetido = await send(
+        'POST',
+        '/api/cierre',
+        cierre(recepcionId: 'REC-1'),
+      );
+      expect(repetido.status, 200);
+      expect(repetido.body, res.body);
+
+      final segundo = await send(
+        'POST',
+        '/api/cierre',
+        cierre(id: 'CIE-2', recepcionId: 'REC-1'),
+      );
+      expect(segundo.status, 409);
+      expect((segundo.body as Map)['code'], 'ORDEN_CERRADA');
+    });
+
+    test('recepción incompleta exige cierre parcial explícito', () async {
+      await crearSolicitudYOrden();
+      await send('POST', '/api/recepcion', recepcion(recibido: 30000));
+
+      final sinExplicito = await send(
+        'POST',
+        '/api/cierre',
+        cierre(recepcionId: 'REC-1'),
+      );
+      expect(sinExplicito.status, 422);
+      expect((sinExplicito.body as Map)['code'], 'RECEPCION_INCOMPLETA');
+
+      final parcial = await send(
+        'POST',
+        '/api/cierre',
+        cierre(recepcionId: 'REC-1', parcial: true),
+      );
+      expect(parcial.status, 201);
+      final body = parcial.body as Map<String, Object?>;
+      expect(body['estado'], 'PARCIAL');
+      expect(body['totalPendienteMilli'], 18000);
+
+      final ot =
+          (await send('GET', '/api/ot/OT-1')).body as Map<String, Object?>;
+      expect(ot['estado'], 'PARCIAL');
+    });
+
+    test(
+      'recepción inexistente o de otra OT → 422; verificación rota no aplica',
+      () async {
+        await crearSolicitudYOrden();
+        final sinRecepcion = await send(
+          'POST',
+          '/api/cierre',
+          cierre(recepcionId: 'REC-X'),
+        );
+        expect(sinRecepcion.status, 422);
+        expect((sinRecepcion.body as Map)['code'], 'RECEPCION_NO_ENCONTRADA');
+
+        await send('POST', '/api/recepcion', recepcion(recibido: 48000));
+        final otraOt = await send(
+          'POST',
+          '/api/cierre',
+          cierre(ordenId: 'OT-2', recepcionId: 'REC-1'),
+        );
+        expect(otraOt.status, 422);
+        expect((otraOt.body as Map)['code'], 'ORDEN_NO_ENCONTRADA');
+      },
+    );
+  });
+
   group('auditoría', () {
     test('verify es válido y detecta tamper', () async {
       await crearSolicitudYOrden();
