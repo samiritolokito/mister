@@ -1,0 +1,131 @@
+name: Build
+
+# Compila la app en GitHub (no requiere firma: builds --debug / --no-codesign).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  # ----------------------------- Android (APK) -----------------------------
+  build-android:
+    name: Android (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mister-android-apk
+          path: build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: warn
+
+  # ------------------------------- Web -------------------------------------
+  build-web:
+    name: Web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mister-web
+          path: build/web
+          if-no-files-found: warn
+
+  # ----------------------------- Windows -----------------------------------
+  build-windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mister-windows
+          path: build/windows/x64/runner/Debug
+          if-no-files-found: warn
+
+  # ------------------------------ macOS ------------------------------------
+  build-macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build macos --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mister-macos
+          path: build/macos/Build/Products/Debug
+          if-no-files-found: warn
+
+  # ------------------------------- iOS -------------------------------------
+  build-ios:
+    name: iOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --debug --no-codesign
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mister-ios
+          path: build/ios/iphoneos
+          if-no-files-found: warn
+
+  # ------------------------------ Linux ------------------------------------
+  build-linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Dependencias de Linux
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev
+      - run: flutter pub get
+      - run: flutter build linux --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mister-linux
+          path: build/linux/x64/debug/bundle
+          if-no-files-found: warn
