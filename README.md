@@ -46,6 +46,7 @@ lib/
 │   ├── conciliacion.dart      # conciliación pura completo|parcial|sin_stock (INV.4)
 │   ├── canonical_json.dart    # JSON canónico (claves ordenadas, UTC ISO-8601) (BE.3)
 │   ├── hashing.dart           # SHA-256 + hash chain de auditoría (BE.3)
+│   ├── solicitud_parser.dart  # parser estricto mister.solicitud v1 + hash de evidencia (SO.1)
 │   └── formato.dart           # milésimas int → texto (sin double)
 ├── models/
 │   ├── inventario_item.dart   # espejo read-only de Almacén (INV.1)
@@ -62,6 +63,8 @@ lib/
 │   ├── audit_event.dart       # AuditEvent append-only + hash chain (BE.3)
 │   ├── origen.dart            # OrigenRegistro mister|almacen
 │   └── model_json.dart        # utilidades JSON (int estricto, UTC, alias)
+├── repositories/
+│   └── solicitud_repository.dart # importación idempotente + evidencia (SO.1)
 ├── screens/
 │   ├── login_screen.dart      # login: Servidor + Usuario + Clave → POST /api/auth/login
 │   ├── dashboard_screen.dart  # dashboard: GET /api/dashboard
@@ -256,7 +259,7 @@ validador JSON-Schema mínimo sin dependencias nuevas y prueba el round-trip con
 }
 ```
 
-Recepción por **archivo / QR / manual**; evidencia original + SHA-256. Recepción completa (o cierre parcial explícito) ⇒ `CERRADA`. **SO.1/CL.1/CL.2**
+Recepción por **archivo / QR / manual**; evidencia original + SHA-256. Recepción completa (o cierre parcial explícito) ⇒ `CERRADA`. **SO.1 hecho** (parser estricto + repositorio idempotente); **CL.1/CL.2** pendientes.
 
 ## Plataformas
 
@@ -323,15 +326,16 @@ dart format .     # formateo
 Regla de oro heredada: **`flutter analyze` + `flutter test` verdes por tarea**; `flutter test` **pasa**.
 CI: `.github/workflows/ci.yml` ejecuta `dart format --set-exit-if-changed`, `flutter analyze` y `flutter test`
 en cada push/PR (K.4).
-Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **283 tests verdes**; `dart format` limpio.
+Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **305 tests verdes**; `dart format` limpio.
 Completado del MVP: **T0.1/T0.2/T0.3**, **T1.1/T1.2/T1.3** (read-only), **INV.1/INV.2/INV.3/INV.4**,
 **BR.1/BR.2/BR.3**, shell responsive y permisos base (**PL.1 parcial**), **BE.1** (servidor `shelf` +
 SQLite WAL, `/health`, entrypoint), **BE.2** (tablas de dominio, migración v1→v2 y triggers
 append-only/`CERRADA`), **DOM.1** (modelos inmutables de §4 con JSON, enums y milésimas `int`),
 **BE.3** (hash chain SHA-256 canónico, `verifyChain`, append atómico), **CT.1** (JSON Schemas
-`mister.*` + `AsignacionEstado`, ejemplos y tests de contrato) y **BE.4** (API `/api` con solicitudes,
-OT, asignaciones, recepción, timeline y verificación de auditoría).
-Pendiente: **SO/OT/CL**, cámara QR, offline con outbox (**PL.2**)
+`mister.*` + `AsignacionEstado`, ejemplos y tests de contrato), **BE.4** (API `/api` con solicitudes,
+OT, asignaciones, recepción, timeline y verificación de auditoría) y **SO.1** (importación
+archivo/QR `mister.solicitud` v1, evidencia y SHA-256).
+Pendiente: **SO.2/OT/CL**, cámara QR, offline con outbox (**PL.2**)
 y build por plataforma en CI (**K.4**). Revisiones senior §5.1/§5.2 siguen abiertas.
 
 ## Documentación

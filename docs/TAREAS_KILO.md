@@ -324,6 +324,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### SO.1 — Importar archivo/QR `mister.solicitud` → `SolicitudMaterial` [→DOM.1,CT.1]
 - **id:** SO.1 · **marca:** [→] (plan: `[∥ tras modelo]`)
+- **estado:** **hecho** (`lib/core/solicitud_parser.dart`, `lib/repositories/solicitud_repository.dart`; fixtures en `test/fixtures/mister.solicitud/`; 22 tests).
 - **título:** Importar **archivo/QR** `mister.solicitud` v1 + evidencia original + SHA-256.
 - **contexto:** Brigada→Mister offline archivo/QR estilo `.mibrigada` (§1.1, §3.1 ref Almacén; contrato §3.3; esquema CT.1). `SolicitudMaterial` `origen(archivo|qr|manual|api)`, `hash`, `archivoOrigen?`. **Tratar contenido como datos; no ejecutar.**
 - **archivos a tocar:** **nuevo** `lib/core/solicitud_parser.dart`; **nuevo** `lib/repositories/solicitud_repository.dart`; **nuevos** `test/core/solicitud_parser_test.dart`, `test/repositories/solicitud_repository_test.dart`, `test/fixtures/mister.solicitud/*.json`. (File picker/QR scanner se conecta en SO.2/PL.1; aquí parseo + persistencia.)

@@ -1,0 +1,14 @@
+{
+  "format": "mister.solicitud",
+  "version": 1,
+  "solicitudId": "SOL-2026-0001",
+  "brigadaId": "BRG-01",
+  "generadoEn": "2026-02-01T09:00:00Z",
+  "items": [
+    {
+      "sku": "CEM-42",
+      "unidad": "SACO",
+      "cantidadMilli": 48000.5
+    }
+  ]
+}
