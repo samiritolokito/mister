@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:shelf/shelf.dart';
@@ -7,26 +6,7 @@ import 'package:shelf_router/shelf_router.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'db.dart';
-
-/// Error de la API con código estable y mensaje en español.
-class MisterApiException implements Exception {
-  const MisterApiException(this.code, this.message, {this.status = 400});
-
-  /// Código estable (p. ej. `NO_ENCONTRADO`).
-  final String code;
-
-  /// Mensaje legible en español (sin detalles internos).
-  final String message;
-
-  /// Código HTTP.
-  final int status;
-
-  /// Representación JSON segura para el cliente.
-  Map<String, Object?> toJson() => {'code': code, 'message': message};
-
-  @override
-  String toString() => 'MisterApiException($status, $code): $message';
-}
+import 'routes.dart';
 
 /// Datos del servidor ya escuchando.
 class MisterServerInfo {
@@ -60,16 +40,27 @@ class MisterServerInfo {
 
 /// Servidor HTTP embebido de Mister (`shelf` + `shelf_router`).
 ///
-/// BE.1 expone únicamente `GET /health` (y su alias `/api/health`). Las rutas
-/// de solicitudes, OT, asignaciones, recepción y auditoría llegan en BE.4.
+/// BE.1 expone `GET /health`; BE.4 monta la API bajo `/api` (solicitudes, OT,
+/// asignaciones, recepción y auditoría).
 ///
 /// No escribe en Almacén: este servidor solo atiende su propia base SQLite.
 class MisterServer {
   /// Crea el servidor sobre [db].
-  MisterServer(this.db, {this.name = 'Mister', this.version = '0.1.0'});
+  ///
+  /// [api] permite inyectar una API con reloj/UUID deterministas en tests.
+  MisterServer(
+    this.db, {
+    this.name = 'Mister',
+    this.version = '0.1.0',
+    MisterApi? api,
+  }) {
+    _api = api ?? MisterApi(db);
+  }
 
   /// Base propia de Mister.
   final MisterDatabase db;
+
+  late final MisterApi _api;
 
   /// Nombre expuesto en `/health`.
   final String name;
@@ -132,7 +123,7 @@ class MisterServer {
 
   late final Router _router =
       Router(
-          notFoundHandler: (Request request) => _json(
+          notFoundHandler: (Request request) => jsonResponse(
             const MisterApiException(
               'NO_ENCONTRADO',
               'Recurso no encontrado',
@@ -142,10 +133,11 @@ class MisterServer {
           ),
         )
         ..get('/health', _health)
-        ..get('/api/health', _health);
+        ..get('/api/health', _health)
+        ..mount('/api', _api.router.call);
 
   Response _health(Request request) {
-    return _json({
+    return jsonResponse({
       'ok': true,
       'name': name,
       'version': version,
@@ -165,14 +157,14 @@ class MisterServer {
         try {
           return await inner(request);
         } on MisterApiException catch (error) {
-          return _json(error.toJson(), status: error.status);
+          return jsonResponse(error.toJson(), status: error.status);
         } on FormatException catch (error) {
-          return _json({
+          return jsonResponse({
             'code': 'DATOS_INVALIDOS',
             'message': error.message,
           }, status: 422);
         } on SqliteException {
-          return _json(
+          return jsonResponse(
             const MisterApiException(
               'ERROR_BASE_DATOS',
               'Error de base de datos.',
@@ -181,7 +173,7 @@ class MisterServer {
             status: 500,
           );
         } catch (_) {
-          return _json(
+          return jsonResponse(
             const MisterApiException(
               'ERROR_INTERNO',
               'Error interno del servidor.',
@@ -193,12 +185,4 @@ class MisterServer {
       };
     };
   }
-}
-
-Response _json(Object? body, {int status = 200}) {
-  return Response(
-    status,
-    body: jsonEncode(body),
-    headers: const {'content-type': 'application/json; charset=utf-8'},
-  );
 }

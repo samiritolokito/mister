@@ -277,6 +277,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### BE.4 — API Mister [→BE.1,BE.2,BE.3]
 - **id:** BE.4 · **marca:** [→]
+- **estado:** **hecho** (`lib/server/routes.dart`, 17 tests en `test/server/api_test.dart`).
 - **título:** API Mister: `GET/POST` solicitudes, OT, asignaciones, recepción, `GET timeline`, `GET /api/audit/verify`.
 - **contexto:** Backend propio expone API para brigadas (archivo/QR + recepción) y kilo code (§1.1). Plan BE.4. No crear OT en Almacén; no escribir inventario Almacén.
 - **archivos a tocar:** `lib/server/mister_server.dart`; **nuevo** `lib/server/routes.dart`; **nuevo** `test/server/api_test.dart`. (No tocar dominio INV/BR salvo consumo.)
