@@ -49,6 +49,7 @@ lib/
 │   ├── solicitud_parser.dart  # parser estricto mister.solicitud v1 + hash de evidencia (SO.1)
 │   ├── recepcion_parser.dart  # parser estricto mister.recepcion v1 (CL.1)
 │   ├── ot_service.dart        # OT: crear/ingerir/asignar/estado/cierre (OT.1–OT.3, CL.2)
+│   ├── ot_api.dart            # cliente HTTP de OT/asignación/recepción/cierre/historial (UI)
 │   ├── outbox.dart            # cola de salida offline FIFO + reintentos (PL.2)
 │   ├── outbox_prefs.dart      # persistencia de la outbox en SharedPreferences (PL.2)
 │   └── formato.dart           # milésimas int → texto (sin double)
@@ -74,6 +75,8 @@ lib/
 │   ├── dashboard_screen.dart  # dashboard: GET /api/dashboard
 │   ├── inventario_screen.dart # lista, búsqueda, alertas, refresh (INV.3)
 │   ├── brigadas_screen.dart   # lista, detalle, CRUD local, sync (BR.3)
+│   ├── ordenes_screen.dart    # lista OT + alta desde solicitud + nueva solicitud
+│   ├── orden_detalle_screen.dart # asignar/recepción/cierre/historial de una OT
 │   ├── solicitud_screen.dart  # importar/validar/enviar mister.solicitud (SO.2)
 │   ├── timeline_screen.dart   # historial OT + badge de cadena (CL.3)
 │   └── cuenta_screen.dart     # sesión, servidor, cerrar sesión
@@ -88,7 +91,7 @@ assets/sql/001_mister_schema.sql  # esquema 001: infraestructura (settings)
 assets/sql/002_mister_domain.sql  # esquema 002: dominio + triggers append-only (BE.2)
 docs/schemas/                   # JSON Schema de contratos + ejemplos válidos/inválidos (CT.1)
 bin/mister_server.dart         # entrypoint del servidor fuera de la app (supuesto B)
-test/                          # 366 tests: core/, contracts, integration, models, repositories, screens, server
+test/                          # 378 tests: core/, contracts, integration, models, repositories, screens, server
 ```
 
 - **Estado:** `AppState` (`ChangeNotifier` vía `provider`) vive en `lib/core/app_state.dart`; `init()` restaura
@@ -154,6 +157,8 @@ abierta; el contrato/canal de `AsignacionEstado` (§5.2) también.
     devuelve `409 ORDEN_CERRADA`. Actor por `x-mister-actor`/`x-mister-actor-name` (o `actorId` del body);
     correlación opcional por `x-correlation-id`. Cada mutación inserta su evento de auditoría en la misma
     transacción. `POST /api/recepcion` actualiza `recibida_milli` de la OT (sin tocar inventario de Almacén).
+    `POST /api/asignaciones` refleja la asignación acumulada en `ot_item.asignada_milli` y pasa la OT a
+    `asignacion_enviada` (sin reducir lo ya asignado).
 - `bin/mister_server.dart`: entrypoint aparte (supuesto B). No hay secretos; configuración por argumentos
   o entorno (`MISTER_PORT`, `MISTER_DB`):
 
@@ -333,7 +338,7 @@ dart format .     # formateo
 Regla de oro heredada: **`flutter analyze` + `flutter test` verdes por tarea**; `flutter test` **pasa**.
 CI: `.github/workflows/ci.yml` ejecuta `dart format --set-exit-if-changed`, `flutter analyze` y `flutter test`
 en cada push/PR (K.4).
-Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **366 tests verdes**; `dart format` limpio.
+Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **378 tests verdes**; `dart format` limpio.
 Completado del MVP: **T0.1/T0.2/T0.3**, **T1.1/T1.2/T1.3** (read-only), **INV.1/INV.2/INV.3/INV.4**,
 **BR.1/BR.2/BR.3**, shell responsive y permisos base (**PL.1 parcial**), **BE.1** (servidor `shelf` +
 SQLite WAL, `/health`, entrypoint), **BE.2** (tablas de dominio, migración v1→v2 y triggers
@@ -343,7 +348,8 @@ append-only/`CERRADA`), **DOM.1** (modelos inmutables de §4 con JSON, enums y m
 OT, asignaciones, recepción, cierre, timeline y verificación de auditoría), **SO.1/SO.2** (parser +
 repositorio idempotente + pantalla de importación/validación/envío), **OT.1/OT.1b/OT.2/OT.3**
 (crear/ingerir/asignar con reserva parcial y unificar `AsignacionEstado`), **CL.1/CL.2/CL.3**
-(recepción, cierre inmutable y timeline con verificación) y **PL.2** (outbox FIFO persistente
+(recepción, cierre inmutable y timeline con verificación), **UI de OT** (pestaña OT, lista, detalle con
+asignación/recepción/cierre e historial, y alta de solicitud→OT) y **PL.2** (outbox FIFO persistente
 idempotente con reintentos).
 Pendiente: cámara QR nativa (**PL.1**), build por plataforma en CI (**K.4**), golden snapshots (**K.3**)
 y revisiones senior §5.1/§5.2/§5.4.

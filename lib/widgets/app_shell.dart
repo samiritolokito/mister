@@ -4,6 +4,7 @@ import '../screens/brigadas_screen.dart';
 import '../screens/cuenta_screen.dart';
 import '../screens/dashboard_screen.dart';
 import '../screens/inventario_screen.dart';
+import '../screens/ordenes_screen.dart';
 
 /// Contenedor responsive de la app autenticada.
 ///
@@ -28,6 +29,7 @@ class _AppShellState extends State<AppShell> {
   static const List<Widget> _paginas = <Widget>[
     DashboardScreen(),
     InventarioScreen(),
+    OrdenesScreen(),
     BrigadasScreen(),
     CuentaScreen(),
   ];
@@ -43,6 +45,11 @@ class _AppShellState extends State<AppShell> {
           icon: Icon(Icons.inventory_2_outlined),
           selectedIcon: Icon(Icons.inventory_2),
           label: 'Inventario',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.assignment_outlined),
+          selectedIcon: Icon(Icons.assignment),
+          label: 'OT',
         ),
         NavigationDestination(
           icon: Icon(Icons.groups_outlined),
@@ -67,6 +74,11 @@ class _AppShellState extends State<AppShell> {
           icon: Icon(Icons.inventory_2_outlined),
           selectedIcon: Icon(Icons.inventory_2),
           label: Text('Inventario'),
+        ),
+        NavigationRailDestination(
+          icon: Icon(Icons.assignment_outlined),
+          selectedIcon: Icon(Icons.assignment),
+          label: Text('OT'),
         ),
         NavigationRailDestination(
           icon: Icon(Icons.groups_outlined),

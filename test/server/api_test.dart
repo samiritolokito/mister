@@ -98,6 +98,7 @@ void main() {
   Map<String, Object?> asignacion({
     String id = 'ASG-1',
     String estado = 'enviada',
+    int asignada = 48000,
   }) => <String, Object?>{
     'id': id,
     'ordenId': 'OT-1',
@@ -109,7 +110,7 @@ void main() {
         'nombre': 'Cemento gris',
         'unidad': 'SACO',
         'cantidadMilli': 48000,
-        'asignadaMilli': 48000,
+        'asignadaMilli': asignada,
       },
     ],
   };
@@ -295,6 +296,61 @@ void main() {
       final res = await send('POST', '/api/asignaciones', asignacion());
       expect(res.status, 422);
       expect((res.body as Map)['code'], 'ORDEN_NO_ENCONTRADA');
+    });
+
+    test(
+      'la asignación refleja asignada/pendiente y pasa la OT a enviada',
+      () async {
+        expect(
+          (await send('POST', '/api/solicitudes', solicitud())).status,
+          201,
+        );
+        expect((await send('POST', '/api/ot', orden(asignada: 0))).status, 201);
+
+        final parcial = await send(
+          'POST',
+          '/api/asignaciones',
+          asignacion(asignada: 18000),
+        );
+        expect(parcial.status, 201);
+
+        var ot =
+            (await send('GET', '/api/ot/OT-1')).body as Map<String, Object?>;
+        expect(ot['estado'], 'asignacion_enviada');
+        var item = (ot['items']! as List).first as Map<String, Object?>;
+        expect(item['asignadaMilli'], 18000);
+        expect(item['pendienteMilli'], 30000);
+
+        final completa = await send(
+          'POST',
+          '/api/asignaciones',
+          asignacion(id: 'ASG-2', asignada: 48000),
+        );
+        expect(completa.status, 201);
+
+        ot = (await send('GET', '/api/ot/OT-1')).body as Map<String, Object?>;
+        item = (ot['items']! as List).first as Map<String, Object?>;
+        expect(item['asignadaMilli'], 48000);
+        expect(item['pendienteMilli'], 0);
+        expect(ot['estado'], 'asignacion_enviada');
+      },
+    );
+
+    test('asignación con SKU ajeno a la OT → 422 y no inserta', () async {
+      await crearSolicitudYOrden();
+      final ajena = asignacion()
+        ..['items'] = <Object?>[
+          <String, Object?>{
+            'sku': 'OTRO',
+            'cantidadMilli': 1000,
+            'asignadaMilli': 1000,
+          },
+        ];
+
+      final res = await send('POST', '/api/asignaciones', ajena);
+      expect(res.status, 422);
+      expect((res.body as Map)['code'], 'ITEM_NO_PERTENECE');
+      expect(db.selectOne('SELECT COUNT(*) AS n FROM asignacion')?['n'], 0);
     });
 
     test('estado inválido → 422', () async {

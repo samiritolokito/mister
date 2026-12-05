@@ -533,7 +533,7 @@ extension _MisterApiRoutes on MisterApi {
     ], 'brigadaId');
     _exigirBrigada(brigadaId);
     final orden = _exigirOrden(ordenId);
-    if (orden['estado'] == 'CERRADA') {
+    if (orden['estado'] == 'CERRADA' || orden['estado'] == 'PARCIAL') {
       throw const MisterApiException(
         'ORDEN_CERRADA',
         'La OT está cerrada y no admite cambios.',
@@ -559,6 +559,14 @@ extension _MisterApiRoutes on MisterApi {
     ]);
     final items = _itemsAsignacion(json);
 
+    final actuales = <String, Map<String, Object?>>{
+      for (final row in db.selectMaps(
+        'SELECT * FROM ot_item WHERE orden_id = ? ORDER BY orden ASC',
+        <Object?>[ordenId],
+      ))
+        row['sku']! as String: row,
+    };
+
     db.tx<void>(() {
       db.execute(
         'INSERT INTO asignacion '
@@ -577,6 +585,54 @@ extension _MisterApiRoutes on MisterApi {
           actualizadaEn.toIso8601String(),
         ],
       );
+
+      // Refleja la asignación acumulada en la OT. Solo crece: una asignación
+      // con datos viejos nunca reduce lo ya asignado.
+      for (final item in items) {
+        final actual = actuales[item.sku];
+        if (actual == null) {
+          throw MisterApiException(
+            'ITEM_NO_PERTENECE',
+            'El SKU ${item.sku} no pertenece a la OT.',
+            status: 422,
+          );
+        }
+        final cantidad = actual['cantidad_milli']! as int;
+        final asignada = math.max(
+          actual['asignada_milli']! as int,
+          item.asignadaMilli,
+        );
+        if (asignada > cantidad) {
+          throw MisterApiException(
+            'ASIGNADO_EXCEDE_CANTIDAD',
+            'La cantidad asignada de ${item.sku} excede lo pedido.',
+            status: 422,
+          );
+        }
+        db.execute(
+          'UPDATE ot_item SET asignada_milli = ?, pendiente_milli = ? '
+          'WHERE orden_id = ? AND sku = ?',
+          <Object?>[
+            asignada,
+            math.max(0, cantidad - asignada),
+            ordenId,
+            item.sku,
+          ],
+        );
+      }
+
+      db.execute(
+        'UPDATE orden_trabajo SET estado = ?, actualizada_en = ? '
+        'WHERE id = ? AND estado IN '
+        "('solicitud_recibida', 'conciliada', 'orden_creada', "
+        "'asignacion_enviada')",
+        <Object?>[
+          EstadoOrden.asignacionEnviada.wire,
+          actualizadaEn.toIso8601String(),
+          ordenId,
+        ],
+      );
+
       audit.append(
         actorId: actor.id,
         actorName: actor.name,
@@ -761,7 +817,7 @@ extension _MisterApiRoutes on MisterApi {
     ]);
 
     final orden = _exigirOrden(ordenId);
-    if (orden['estado'] == 'CERRADA') {
+    if (orden['estado'] == 'CERRADA' || orden['estado'] == 'PARCIAL') {
       throw const MisterApiException(
         'ORDEN_CERRADA',
         'La OT está cerrada y no admite recepciones.',
