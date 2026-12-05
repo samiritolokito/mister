@@ -338,6 +338,14 @@ dart format .     # formateo
 Regla de oro heredada: **`flutter analyze` + `flutter test` verdes por tarea**; `flutter test` **pasa**.
 CI: `.github/workflows/ci.yml` ejecuta `dart format --set-exit-if-changed`, `flutter analyze` y `flutter test`
 en cada push/PR (K.4).
+Build: `.github/workflows/build.yml` compila las 6 plataformas en cada push a `main` y, al empujar un tag
+`v*`, publica un **GitHub Release** con el APK debug y los zips de iOS/Windows/macOS/Linux/web:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
 Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **378 tests verdes**; `dart format` limpio.
 Completado del MVP: **T0.1/T0.2/T0.3**, **T1.1/T1.2/T1.3** (read-only), **INV.1/INV.2/INV.3/INV.4**,
 **BR.1/BR.2/BR.3**, shell responsive y permisos base (**PL.1 parcial**), **BE.1** (servidor `shelf` +
@@ -351,7 +359,7 @@ repositorio idempotente + pantalla de importación/validación/envío), **OT.1/O
 (recepción, cierre inmutable y timeline con verificación), **UI de OT** (pestaña OT, lista, detalle con
 asignación/recepción/cierre e historial, y alta de solicitud→OT) y **PL.2** (outbox FIFO persistente
 idempotente con reintentos).
-Pendiente: cámara QR nativa (**PL.1**), build por plataforma en CI (**K.4**), golden snapshots (**K.3**)
+Pendiente: cámara QR nativa (**PL.1**), builds firmados/release de tiendas, golden snapshots (**K.3**)
 y revisiones senior §5.1/§5.2/§5.4.
 
 ## Documentación
