@@ -52,6 +52,7 @@ lib/
 │   ├── ot_api.dart            # cliente HTTP de OT/asignación/recepción/cierre/historial (UI)
 │   ├── outbox.dart            # cola de salida offline FIFO + reintentos (PL.2)
 │   ├── outbox_prefs.dart      # persistencia de la outbox en SharedPreferences (PL.2)
+│   ├── outbox_sync.dart       # reenvío de la cola + indicador observable en UI (PL.2)
 │   └── formato.dart           # milésimas int → texto (sin double)
 ├── models/
 │   ├── inventario_item.dart   # espejo read-only de Almacén (INV.1)
@@ -91,7 +92,7 @@ assets/sql/001_mister_schema.sql  # esquema 001: infraestructura (settings)
 assets/sql/002_mister_domain.sql  # esquema 002: dominio + triggers append-only (BE.2)
 docs/schemas/                   # JSON Schema de contratos + ejemplos válidos/inválidos (CT.1)
 bin/mister_server.dart         # entrypoint del servidor fuera de la app (supuesto B)
-test/                          # 378 tests: core/, contracts, integration, models, repositories, screens, server
+test/                          # 386 tests: core/, contracts, integration, models, repositories, screens, server
 ```
 
 - **Estado:** `AppState` (`ChangeNotifier` vía `provider`) vive en `lib/core/app_state.dart`; `init()` restaura
@@ -116,7 +117,7 @@ test/                          # 378 tests: core/, contracts, integration, model
 - **Cliente Almacén** `AlmacenClient` (token supervisor propio, renovación, reintento 401): `stock`, `movements`, `brigades`, `dashboard`, health. **Solo lectura. T1.3**
 - **Inventario** espejo read-only + cache local + sync; **conciliación** `conciliar(solicitud, inventario) → completo|parcial|sin_stock`. **INV.1–INV.4**
 - **Brigadas** `BrigadaRepository`: store propio + sync `/api/brigades`. **BR.1–BR.3**
-- **Offline capaz**: cache inventario/brigadas + **outbox FIFO** para recepciones/solicitudes, idempotente por `kind+id`, hash conservado, reintentos y sync al reconectar. **PL.2 (base).**
+- **Offline capaz**: cache inventario/brigadas + **outbox FIFO** para recepciones/solicitudes, idempotente por `kind+id`, hash conservado, reintentos y sync al reconectar. **PL.2 completa en UI**: al fallar la red la recepción/solicitud se guarda, la pestaña OT muestra el contador pendiente, se reintenta al refrescar/arrancar y `Reintentar ahora` reenvía en FIFO. El cierre de OT no se encola: depende de una recepción ya confirmada.
 
 Detalle, tareas y criterios de aceptación: **[docs/PLAN_MISTER.md](docs/PLAN_MISTER.md)**.
 
@@ -279,7 +280,7 @@ Recepción por **archivo / QR / manual**; evidencia original + SHA-256; `recibid
 `android/`, `ios/`, `windows/`, `macos/`, `linux/`, `web/`. Un `main.dart` + `AppShell` responsive
 (`NavigationBar` en móvil, `NavigationRail` ≥ 900 px en escritorio). Permisos base: Android `INTERNET` +
 `ACCESS_NETWORK_STATE` + cleartext LAN `:8787`; iOS ATS `NSAllowsLocalNetworking` + descripción de red local;
-macOS `network.client`. Cámara QR nativa pendiente (**PL.1**); offline con **outbox** base implementada (**PL.2**).
+macOS `network.client`. Cámara QR nativa pendiente (**PL.1**); offline con **outbox** integrada en la UI (**PL.2**).
 Build web verificado (`flutter build web --release`).
 
 ## Requisitos
@@ -346,7 +347,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **378 tests verdes**; `dart format` limpio.
+Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **386 tests verdes**; `dart format` limpio.
 Completado del MVP: **T0.1/T0.2/T0.3**, **T1.1/T1.2/T1.3** (read-only), **INV.1/INV.2/INV.3/INV.4**,
 **BR.1/BR.2/BR.3**, shell responsive y permisos base (**PL.1 parcial**), **BE.1** (servidor `shelf` +
 SQLite WAL, `/health`, entrypoint), **BE.2** (tablas de dominio, migración v1→v2 y triggers
@@ -358,9 +359,11 @@ repositorio idempotente + pantalla de importación/validación/envío), **OT.1/O
 (crear/ingerir/asignar con reserva parcial y unificar `AsignacionEstado`), **CL.1/CL.2/CL.3**
 (recepción, cierre inmutable y timeline con verificación), **UI de OT** (pestaña OT, lista, detalle con
 asignación/recepción/cierre e historial, y alta de solicitud→OT) y **PL.2** (outbox FIFO persistente
-idempotente con reintentos).
-Pendiente: cámara QR nativa (**PL.1**), builds firmados/release de tiendas, golden snapshots (**K.3**)
-y revisiones senior §5.1/§5.2/§5.4.
+idempotente con reintentos + encolado automático sin red, contador en la pestaña OT y reenvío manual/al
+refrescar).
+Pendiente: cámara QR nativa (**PL.1**, requiere dependencia), builds firmados de tienda (requieren
+keystore/certificados), golden snapshots (**K.3**, requieren decisión de renderer) y revisiones senior
+§5.1/§5.2/§5.4. Ver `docs/PENDIENTES_APROBACION.md`.
 
 ## Documentación
 

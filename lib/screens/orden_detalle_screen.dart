@@ -4,6 +4,7 @@ import '../core/api_service.dart';
 import '../core/formato.dart';
 import '../core/inventario_repository.dart';
 import '../core/ot_api.dart';
+import '../core/outbox_sync.dart';
 import '../models/orden_trabajo.dart';
 import '../models/recepcion.dart';
 import 'timeline_screen.dart';
@@ -21,6 +22,7 @@ class OrdenDetalleScreen extends StatefulWidget {
     required this.inventario,
     required this.ordenId,
     this.cerradoPor = '',
+    this.outbox,
   });
 
   /// Cliente de OT/recepción/cierre.
@@ -34,6 +36,9 @@ class OrdenDetalleScreen extends StatefulWidget {
 
   /// Nombre de quien cierra (vacío = lo decide el servidor).
   final String cerradoPor;
+
+  /// Cola offline: si registrar la recepción falla por red, se guarda aquí.
+  final OutboxSync? outbox;
 
   @override
   State<OrdenDetalleScreen> createState() => _OrdenDetalleScreenState();
@@ -112,15 +117,28 @@ class _OrdenDetalleScreenState extends State<OrdenDetalleScreen> {
       builder: (_) => _DialogoRecepcion(orden: orden),
     );
     if (capturada == null || !mounted) return;
+    final payload = widget.api.payloadRecepcion(
+      orden: orden,
+      recibidoPor: capturada.recibidoPor,
+      recibidos: capturada.recibidos,
+    );
     await _ejecutar(() async {
-      final recepcion = await widget.api.registrarRecepcion(
-        orden: orden,
-        recibidoPor: capturada.recibidoPor,
-        recibidos: capturada.recibidos,
-      );
-      if (!mounted) return;
-      _mostrar('Recepción ${recepcion.id} registrada.');
-      await _cargar();
+      try {
+        final recepcion = await widget.api.enviarRecepcion(payload);
+        if (!mounted) return;
+        _mostrar('Recepción ${recepcion.id} registrada.');
+        await _cargar();
+      } on ApiException catch (error) {
+        final outbox = widget.outbox;
+        if (!_sinRed(error) || outbox == null) rethrow;
+        await outbox.cargar();
+        await outbox.encolarRecepcion(payload);
+        if (!mounted) return;
+        _mostrar(
+          'Sin conexión: recepción ${payload['id']} guardada. '
+          'Se enviará al reintentar.',
+        );
+      }
     });
   }
 
@@ -184,6 +202,12 @@ class _OrdenDetalleScreenState extends State<OrdenDetalleScreen> {
     if (error is FormatException) return error.message;
     return 'No se pudo completar la operación.';
   }
+
+  static bool _sinRed(ApiException error) =>
+      error.statusCode == 0 &&
+      (error.code == null ||
+          error.code == 'network' ||
+          error.code == 'timeout');
 
   @override
   Widget build(BuildContext context) {

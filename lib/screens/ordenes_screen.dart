@@ -6,6 +6,8 @@ import '../core/app_state.dart';
 import '../core/formato.dart';
 import '../core/inventario_repository.dart';
 import '../core/ot_api.dart';
+import '../core/outbox.dart';
+import '../core/outbox_sync.dart';
 import '../models/orden_trabajo.dart';
 import '../models/solicitud_material.dart';
 import 'orden_detalle_screen.dart';
@@ -22,6 +24,7 @@ class OrdenesScreen extends StatefulWidget {
     this.api,
     this.inventario,
     this.brigadasConocidas,
+    this.outbox,
   });
 
   /// Cliente de OT; si es `null` se toma de [AppState].
@@ -33,6 +36,9 @@ class OrdenesScreen extends StatefulWidget {
   /// Ids de brigadas conocidas para avisar en la solicitud.
   final Set<String>? brigadasConocidas;
 
+  /// Cola offline; si es `null` se toma de [AppState].
+  final OutboxSync? outbox;
+
   @override
   State<OrdenesScreen> createState() => _OrdenesScreenState();
 }
@@ -40,10 +46,12 @@ class OrdenesScreen extends StatefulWidget {
 class _OrdenesScreenState extends State<OrdenesScreen> {
   late final OtApi _api;
   late final InventarioRepository _inventario;
+  OutboxSync? _outbox;
   AppState? _estado;
   List<OrdenTrabajo> _ordenes = const <OrdenTrabajo>[];
   bool _cargando = true;
   bool _creando = false;
+  bool _reintentando = false;
   String? _error;
 
   @override
@@ -54,14 +62,29 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
     }
     _api = widget.api ?? OtApi(_estado!.api);
     _inventario = widget.inventario ?? _estado!.inventario;
+    _outbox = widget.outbox ?? _estado?.outbox;
+    _outbox?.addListener(_alCambiarCola);
     _cargar();
   }
 
-  Future<void> _cargar() async {
+  @override
+  void dispose() {
+    _outbox?.removeListener(_alCambiarCola);
+    super.dispose();
+  }
+
+  void _alCambiarCola() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _cargar({bool reintentarCola = false}) async {
     setState(() {
       _cargando = _ordenes.isEmpty;
       _error = null;
     });
+    if (reintentarCola && (_outbox?.pendientes ?? 0) > 0) {
+      await _reintentarPendientes(silencioso: true);
+    }
     try {
       final ordenes = await _api.listar();
       if (!mounted) return;
@@ -74,6 +97,39 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
     }
   }
 
+  Future<void> _reintentarPendientes({bool silencioso = false}) async {
+    final outbox = _outbox;
+    if (outbox == null || _reintentando) return;
+    setState(() => _reintentando = true);
+    try {
+      await outbox.cargar();
+      final resultado = await outbox.flush();
+      if (!mounted) return;
+      if (!silencioso || resultado.enviadas > 0 || resultado.huboFallo) {
+        if (resultado.completo) {
+          _mostrar(
+            resultado.enviadas == 1
+                ? 'Envío pendiente completado.'
+                : '${resultado.enviadas} envíos pendientes completados.',
+          );
+        } else {
+          _mostrar(
+            'No se pudo enviar: quedan ${resultado.pendientes} pendientes. '
+            'Se conservaron para reintentar.',
+            error: true,
+          );
+        }
+      }
+      if (resultado.enviadas > 0) {
+        await _cargar();
+      }
+    } catch (e) {
+      if (mounted && !silencioso) _mostrar(_mensajeError(e), error: true);
+    } finally {
+      if (mounted) setState(() => _reintentando = false);
+    }
+  }
+
   Future<void> _abrirDetalle(OrdenTrabajo orden) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -81,6 +137,7 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
           api: _api,
           inventario: _inventario,
           ordenId: orden.id,
+          outbox: _outbox,
         ),
       ),
     );
@@ -99,6 +156,7 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
             await _api.enviarSolicitud(solicitud);
             enviada = solicitud;
           },
+          encolar: _outbox?.encolarSolicitud,
           brigadasConocidas: conocidas,
         ),
       ),
@@ -186,6 +244,69 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
   }
 
   Widget _cuerpo() {
+    final pendientes = _outbox?.pendientes ?? 0;
+    return Column(
+      children: <Widget>[
+        if (pendientes > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: _bannerCola(pendientes),
+          ),
+        Expanded(child: _contenido()),
+      ],
+    );
+  }
+
+  Widget _bannerCola(int pendientes) {
+    final errores = <String>[
+      for (final entrada in _outbox?.entradas ?? const <OutboxEntry>[])
+        if ((entrada.ultimoError ?? '').isNotEmpty) entrada.ultimoError!,
+    ];
+    return Card(
+      key: const Key('ordenes-pendientes'),
+      color: Colors.amber.shade100,
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              pendientes == 1
+                  ? '1 envío pendiente por falta de conexión.'
+                  : '$pendientes envíos pendientes por falta de conexión.',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            if (errores.isNotEmpty)
+              Text(
+                'Último error: ${errores.last}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            Row(
+              children: <Widget>[
+                TextButton.icon(
+                  key: const Key('ordenes-reintentar'),
+                  onPressed: _reintentando
+                      ? null
+                      : () => _reintentarPendientes(),
+                  icon: const Icon(Icons.sync),
+                  label: const Text('Reintentar ahora'),
+                ),
+                if (_reintentando)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _contenido() {
     if (_cargando && _ordenes.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -206,7 +327,7 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
     }
     if (_ordenes.isEmpty) {
       return RefreshIndicator(
-        onRefresh: _cargar,
+        onRefresh: () => _cargar(reintentarCola: true),
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: <Widget>[
@@ -229,7 +350,7 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
     }
 
     return RefreshIndicator(
-      onRefresh: _cargar,
+      onRefresh: () => _cargar(reintentarCola: true),
       child: ListView.separated(
         padding: const EdgeInsets.only(bottom: 96),
         itemCount: _ordenes.length + 1,

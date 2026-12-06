@@ -9,6 +9,8 @@
 /// `lib/main.dart` solo compone la app; la lógica HTTP vive aquí.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'almacen_client.dart';
@@ -18,6 +20,7 @@ import 'brigada_repository.dart';
 import 'inventario_repository.dart';
 import 'outbox.dart';
 import 'outbox_prefs.dart';
+import 'outbox_sync.dart';
 
 /// Estado global de Mister.
 class AppState extends ChangeNotifier {
@@ -27,7 +30,10 @@ class AppState extends ChangeNotifier {
     almacen = AlmacenClient(this.api);
     inventario = InventarioRepository(almacen);
     brigadas = BrigadaRepository(almacen);
-    outbox = Outbox(storage: SharedPreferencesOutboxStorage());
+    outbox = OutboxSync(
+      outbox: Outbox(storage: SharedPreferencesOutboxStorage()),
+      api: this.api,
+    );
   }
 
   /// Cliente HTTP de sesión.
@@ -45,8 +51,8 @@ class AppState extends ChangeNotifier {
   /// Repositorio de brigadas (store propio + sync).
   late final BrigadaRepository brigadas;
 
-  /// Cola de salida offline (PL.2): recepciones/solicitudes pendientes.
-  late final Outbox outbox;
+  /// Cola de salida offline (PL.2) observable por la UI.
+  late final OutboxSync outbox;
 
   /// `true` cuando [init] terminó (haya o no sesión).
   bool ready = false;
@@ -75,6 +81,17 @@ class AppState extends ChangeNotifier {
     user = auth.user;
     ready = true;
     notifyListeners();
+
+    // Al arrancar con sesión se intenta vaciar la cola (best-effort): si no
+    // hay red, las entradas se conservan para un reintento manual.
+    try {
+      await outbox.cargar();
+      if (authed && outbox.hayPendientes) {
+        unawaited(outbox.flush());
+      }
+    } catch (_) {
+      // La cola nunca impide arrancar la app.
+    }
   }
 
   /// Login. Devuelve `true` si la sesión quedó establecida.

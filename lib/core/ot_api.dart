@@ -229,14 +229,15 @@ class OtApi {
   // Recepción y cierre
   // -------------------------------------------------------------------------
 
-  /// Registra la recepción de la brigada (`POST /api/recepcion`).
+  /// Construye el JSON de una recepción de la brigada (`mister.recepcion`).
   ///
-  /// [recibidos] mapea `sku → recibidoMilli`. Solo se envían líneas > 0.
-  Future<Recepcion> registrarRecepcion({
+  /// Se expone para poder **encolarla offline** y reenviarla después sin
+  /// cambiar su `id` (idempotencia). Solo incluye líneas con cantidad > 0.
+  Map<String, Object?> payloadRecepcion({
     required OrdenTrabajo orden,
     required String recibidoPor,
     required Map<String, int> recibidos,
-  }) async {
+  }) {
     final items = <Map<String, Object?>>[
       for (final item in orden.items)
         if ((recibidos[item.sku] ?? 0) > 0)
@@ -251,7 +252,7 @@ class OtApi {
     if (items.isEmpty) {
       throw ArgumentError('Indica al menos una cantidad recibida.');
     }
-    final response = await api.post('/api/recepcion', <String, Object?>{
+    return <String, Object?>{
       'id': _uuid.v4(),
       'ordenId': orden.id,
       'solicitudId': orden.solicitudId,
@@ -259,7 +260,27 @@ class OtApi {
       'recibidoPor': recibidoPor,
       'recibidoEn': _ahora().toIso8601String(),
       'items': items,
-    });
+    };
+  }
+
+  /// Registra la recepción de la brigada (`POST /api/recepcion`).
+  ///
+  /// [recibidos] mapea `sku → recibidoMilli`. Solo se envían líneas > 0.
+  Future<Recepcion> registrarRecepcion({
+    required OrdenTrabajo orden,
+    required String recibidoPor,
+    required Map<String, int> recibidos,
+  }) => enviarRecepcion(
+    payloadRecepcion(
+      orden: orden,
+      recibidoPor: recibidoPor,
+      recibidos: recibidos,
+    ),
+  );
+
+  /// Envía un JSON de recepción ya construido (p. ej. reenviado de la cola).
+  Future<Recepcion> enviarRecepcion(Map<String, Object?> payload) async {
+    final response = await api.post('/api/recepcion', payload);
     return Recepcion.fromJson(_mapaDe(response.body));
   }
 

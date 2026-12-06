@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:mister/core/api_service.dart';
 import 'package:mister/core/hashing.dart';
 import 'package:mister/models/solicitud_material.dart';
 import 'package:mister/screens/solicitud_screen.dart';
@@ -30,11 +31,16 @@ String _json({
 Future<void> _pump(
   WidgetTester tester, {
   required Future<void> Function(SolicitudMaterial) enviar,
+  Future<bool> Function(SolicitudMaterial)? encolar,
   Set<String>? brigadas,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
-      home: SolicitudScreen(enviar: enviar, brigadasConocidas: brigadas),
+      home: SolicitudScreen(
+        enviar: enviar,
+        encolar: encolar,
+        brigadasConocidas: brigadas,
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -84,6 +90,37 @@ void main() {
     expect(enviada!.origen, OrigenSolicitud.archivo);
     expect(isSha256Hex(enviada!.hash), isTrue);
     expect(find.text('Solicitud SOL-1 enviada.'), findsOneWidget);
+  });
+
+  testWidgets('sin conexión guarda la solicitud en la cola', (tester) async {
+    SolicitudMaterial? encolada;
+    await _pump(
+      tester,
+      enviar: (_) async => throw const ApiException(
+        statusCode: 0,
+        code: 'network',
+        message: 'sin red',
+      ),
+      encolar: (solicitud) async {
+        encolada = solicitud;
+        return true;
+      },
+    );
+
+    await _pegar(tester, _json());
+    await _scrollTo(tester, find.text('Revisar solicitud'));
+    await tester.tap(find.text('Revisar solicitud'));
+    await tester.pumpAndSettle();
+    await _scrollTo(tester, find.text('Enviar solicitud'));
+    await tester.tap(find.text('Enviar solicitud'));
+    await tester.pumpAndSettle();
+
+    expect(encolada, isNotNull);
+    expect(encolada!.id, 'SOL-1');
+    expect(
+      find.textContaining('guardada para envío posterior'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('rechaza version incorrecta y no permite enviar', (tester) async {

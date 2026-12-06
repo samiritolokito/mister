@@ -83,6 +83,19 @@ void main() {
 
     expect(estado.authed, isFalse);
   });
+
+  testWidgets('muestra badge con los envíos offline pendientes', (
+    tester,
+  ) async {
+    await estado.outbox.encolarRecepcion(<String, Object?>{'id': 'REC-1'});
+
+    await pumpShell(tester);
+
+    expect(
+      find.descendant(of: find.byType(NavigationBar), matching: find.text('1')),
+      findsOneWidget,
+    );
+  });
 }
 
 /// Fake sin red: cualquier `get` devuelve `{}`.

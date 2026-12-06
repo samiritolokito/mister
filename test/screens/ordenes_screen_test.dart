@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:mister/core/almacen_client.dart';
@@ -6,6 +9,8 @@ import 'package:mister/core/api_service.dart';
 import 'package:mister/core/conciliacion.dart';
 import 'package:mister/core/inventario_repository.dart';
 import 'package:mister/core/ot_api.dart';
+import 'package:mister/core/outbox.dart';
+import 'package:mister/core/outbox_sync.dart';
 import 'package:mister/models/asignacion.dart';
 import 'package:mister/models/asignacion_estado.dart';
 import 'package:mister/models/asignacion_item.dart';
@@ -152,6 +157,80 @@ void main() {
     expect(api.ultimoParcial, isTrue);
     expect(find.text('Cierre parcial'), findsOneWidget);
   });
+
+  testWidgets('detalle guarda la recepción en la cola si no hay red', (
+    tester,
+  ) async {
+    final outbox = OutboxSync(
+      outbox: Outbox(storage: MemoryOutboxStorage()),
+      api: FakePostApi(),
+    );
+    final api = FakeOtApi(ordenes: <OrdenTrabajo>[_ot(asignada: 48000)])
+      ..falloRecepcion = const ApiException(
+        statusCode: 0,
+        code: 'network',
+        message: 'sin red',
+      );
+    await pump(
+      tester,
+      OrdenDetalleScreen(
+        api: api,
+        inventario: inventario,
+        ordenId: 'OT-1',
+        outbox: outbox,
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('ot-recepcion')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('recepcion-por')), 'Ana Pérez');
+    await tester.tap(find.text('Recibir todo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('recepcion-confirmar')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Sin conexión'), findsOneWidget);
+    expect(outbox.pendientes, 1);
+    final entrada = outbox.entradas.single;
+    expect(entrada.kind, OutboxKind.recepcion);
+    final payload = jsonDecode(entrada.payload) as Map<String, dynamic>;
+    expect(payload['ordenId'], 'OT-1');
+    expect(payload['recibidoPor'], 'Ana Pérez');
+    expect((payload['items']! as List).single['sku'], 'CEM-42');
+  });
+
+  testWidgets('muestra los envíos pendientes y los reintenta', (tester) async {
+    final postApi = FakePostApi();
+    final outbox = OutboxSync(
+      outbox: Outbox(storage: MemoryOutboxStorage()),
+      api: postApi,
+    );
+    await outbox.encolarRecepcion(<String, Object?>{
+      'id': 'REC-9',
+      'ordenId': 'OT-1',
+      'brigadaId': 'BRG-01',
+      'recibidoPor': 'Ana',
+      'recibidoEn': '2026-01-02T09:00:00Z',
+      'items': <Object?>[
+        <String, Object?>{'sku': 'CEM-42', 'recibidoMilli': 48000},
+      ],
+    });
+    final api = FakeOtApi(ordenes: <OrdenTrabajo>[_ot()]);
+    await pump(
+      tester,
+      OrdenesScreen(api: api, inventario: inventario, outbox: outbox),
+    );
+
+    expect(find.byKey(const Key('ordenes-pendientes')), findsOneWidget);
+    expect(find.textContaining('1 envío pendiente'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('ordenes-reintentar')));
+    await tester.pumpAndSettle();
+
+    expect(postApi.paths, <String>['/api/recepcion']);
+    expect(outbox.pendientes, 0);
+    expect(find.byKey(const Key('ordenes-pendientes')), findsNothing);
+  });
 }
 
 OrdenTrabajo _ot({
@@ -230,6 +309,7 @@ class FakeOtApi extends OtApi {
   String? ultimoRecibidoPor;
   Map<String, int>? ultimosRecibidos;
   bool? ultimoParcial;
+  ApiException? falloRecepcion;
 
   @override
   Future<List<OrdenTrabajo>> listar({
@@ -318,6 +398,23 @@ class FakeOtApi extends OtApi {
   }
 
   @override
+  Future<Recepcion> enviarRecepcion(Map<String, Object?> payload) async {
+    final fallo = falloRecepcion;
+    if (fallo != null) throw fallo;
+    final orden = ordenes.firstWhere((o) => o.id == payload['ordenId']);
+    final items = (payload['items']! as List).cast<Map<dynamic, dynamic>>();
+    final recibidos = <String, int>{
+      for (final item in items)
+        item['sku']! as String: item['recibidoMilli']! as int,
+    };
+    return registrarRecepcion(
+      orden: orden,
+      recibidoPor: payload['recibidoPor']! as String,
+      recibidos: recibidos,
+    );
+  }
+
+  @override
   Future<Recepcion> registrarRecepcion({
     required OrdenTrabajo orden,
     required String recibidoPor,
@@ -387,5 +484,22 @@ class FakeOtApi extends OtApi {
       totalPendienteMilli: parcialExplicito ? 30000 : 0,
       hash: 'b' * 64,
     );
+  }
+}
+
+/// API sin red para probar el reenvío de la cola.
+class FakePostApi extends ApiService {
+  FakePostApi() : super(baseUrl: 'http://test');
+
+  final List<String> paths = <String>[];
+
+  @override
+  Future<http.Response> post(
+    String path, [
+    Object? body,
+    Map<String, dynamic>? queryParameters,
+  ]) async {
+    paths.add(path);
+    return http.Response('{}', 200);
   }
 }

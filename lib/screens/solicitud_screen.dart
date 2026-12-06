@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api_service.dart';
 import '../core/formato.dart';
 import '../core/hashing.dart';
 import '../core/solicitud_parser.dart';
@@ -18,11 +19,17 @@ class SolicitudScreen extends StatefulWidget {
   const SolicitudScreen({
     super.key,
     required this.enviar,
+    this.encolar,
     this.brigadasConocidas,
   });
 
   /// Envía la solicitud validada al backend de Mister.
   final Future<void> Function(SolicitudMaterial solicitud) enviar;
+
+  /// Guarda la solicitud en la cola offline cuando falla la red.
+  ///
+  /// Devuelve `true` si se agregó; `false` si ya estaba en cola.
+  final Future<bool> Function(SolicitudMaterial solicitud)? encolar;
 
   /// Ids de brigadas conocidas (BR.3). Si se omiten, no se avisa.
   final Set<String>? brigadasConocidas;
@@ -155,6 +162,27 @@ class _SolicitudScreenState extends State<SolicitudScreen> {
       await widget.enviar(solicitud);
       if (!mounted) return;
       setState(() => _exito = 'Solicitud ${solicitud.id} enviada.');
+    } on ApiException catch (error) {
+      final encolar = widget.encolar;
+      if (encolar != null && error.statusCode == 0) {
+        try {
+          final agregada = await encolar(solicitud);
+          if (!mounted) return;
+          setState(
+            () => _exito = agregada
+                ? 'Sin conexión: solicitud ${solicitud.id} guardada para '
+                      'envío posterior.'
+                : 'La solicitud ${solicitud.id} ya estaba en la cola de envío.',
+          );
+          return;
+        } catch (_) {
+          // Si tampoco se puede guardar, se muestra el error genérico.
+        }
+      }
+      if (!mounted) return;
+      setState(
+        () => _error = 'No se pudo enviar la solicitud. Intente de nuevo.',
+      );
     } catch (_) {
       if (!mounted) return;
       setState(

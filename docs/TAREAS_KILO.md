@@ -464,10 +464,10 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### PL.2 — Offline capaz [→PL.1,CL.1,INV.2,BR.2] (evaluar)
 - **id:** PL.2 · **marca:** [→] (plan: *evaluar*)
-- **estado:** **base hecha** (`Outbox` FIFO persistente, idempotente por `kind+id`, hash, reintentos; 14 tests). Canal/conflictos §5.4 siguen **[S]**.
+- **estado:** **UI completa** (`Outbox` FIFO persistente + `OutboxSync`: encolado automático al fallar la red, contador en la pestaña OT, reenvío al arrancar/refrescar y botón "Reintentar ahora"; 18 tests). Canal/conflictos §5.4 siguen **[S]**.
 - **título:** Offline capaz: cache inventario/brigadas, **cola de salida** para recepción, sync al reconectar.
 - **contexto:** §1.1 offline estilo `.mibrigada`; brigada offline; cache read-only; cola salida recepción; sync reconexión. Plan PL.2 **evaluar**. No romper inmutabilidad/hash; no duplicar recepción (idempotencia CL.1/BE.4).
-- **archivos a tocar:** `lib/repositories/*` (cache); **nuevo** `lib/core/outbox.dart`; `test/core/outbox_test.dart`. **[S]** si se activa.
+- **archivos a tocar:** `lib/repositories/*` (cache); **nuevo** `lib/core/outbox.dart`; **nuevo** `lib/core/outbox_sync.dart`; `test/core/outbox_test.dart`, `test/core/outbox_sync_test.dart`. **[S]** si se activa.
 - **pasos:**
   1. Cache `InventarioItem`/`Brigada` offline read (INV.2/BR.2).
   2. **Outbox** persistente para `mister.recepcion`/CL.1 (y solicitudes); enqueue offline; flush al reconectar; reintentos; **no duplicar**; `hash`; no perder; no romper append-only.
@@ -499,7 +499,7 @@ MVP (§7 plan) = **T0 + T1 + INVENTARIO + BRIGADAS** (+ base preparada para BE/S
 
 ### K.3 — Tests: unit, widget, integración; golden; cobertura [→...]
 - **id:** K.3 · **marca:** [→]
-- **estado:** **parcial**: unit/widget/integración verdes (366 tests; flujo SO→OT→AS→CL en `test/integration/`); golden snapshots pendientes de aprobación senior.
+- **estado:** **parcial**: unit/widget/integración verdes (386 tests; flujo SO→OT→AS→CL y outbox UI en `test/`); golden snapshots pendientes de aprobación senior.
 - **título:** Tests: **unit** (conciliación, hash chain, parsers), **widget**, **integración**; **golden**; cobertura.
 - **contexto:** Plan K.3. Además tests por tarea. `test/widget_test.dart` trivial hoy. **No romper tests existentes.** `flutter test`. Cobertura `flutter test --coverage`.
 - **archivos a tocar:** `test/**`; `test/widget_test.dart` (mantener/extender); **nuevo** `test/goldens/**`; no tocar `lib/` salvo seams inyectables **[S]**.
