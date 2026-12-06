@@ -1,7 +1,7 @@
 # Mister
 
 Aplicación Flutter de **Mister**: el **tercero** entre la **brigada** y **Almacén**.
-Paquete `mister` v`1.0.0+1`. Interfaz en **español**. Un solo proyecto Flutter para todas las plataformas.
+Paquete `mister` v`1.0.1+2`. Interfaz en **español**. Un solo proyecto Flutter para todas las plataformas.
 
 ## Nombre y rol
 
@@ -343,8 +343,8 @@ Build: `.github/workflows/build.yml` compila las 6 plataformas en cada push a `m
 `v*`, publica un **GitHub Release** con el APK debug y los zips de iOS/Windows/macOS/Linux/web:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
 Estado actual: `flutter analyze` → **0 issues**; `flutter test` → **386 tests verdes**; `dart format` limpio.

@@ -1,7 +1,7 @@
 # Tareas para kilo code — Mister
 
 > Generado a partir de `docs/PLAN_MISTER.md` (§1–§8). Backlog **ordenado** de tareas asignables a **kilo code (programador junior)**. **No se modifica código en este paso**; cada tarea se implementa después en un PR pequeño.
-> **Repo:** `E:\samir\Mister` (Flutter 3.50.1 / Dart 3.14.0; paquete `mister` 1.0.0+1). **No tocar `E:\samir\Almacen`**; se usa solo como referencia **read-only**.
+> **Repo:** `E:\samir\Mister` (Flutter 3.50.1 / Dart 3.14.0; paquete `mister` 1.0.1+2). **No tocar `E:\samir\Almacen`**; se usa solo como referencia **read-only**.
 > Fuente de verdad: `docs/PLAN_MISTER.md`. Si una tarea contradice el plan, prevalece el plan; ante duda, senior. Cada tarea declara **id, título, contexto, archivos a tocar, pasos, criterio de aceptación, dependencias y marca**.
 
 ## Leyenda de marcas

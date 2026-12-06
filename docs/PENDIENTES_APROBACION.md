@@ -19,7 +19,7 @@ lectura hasta que Almacén exponga un canal push estable.
 
 ## 2. Builds firmados de tienda (bloqueado por secretos)
 
-El release `v1.0.0` publica builds **debug / sin firma**. Para firmar hacen falta
+El release `v1.0.1` publica builds **debug / sin firma**. Para firmar hacen falta
 materiales que no deben vivir en el repositorio:
 
 - **Android**: keystore `.jks` en base64 + `KEYSTORE_PASSWORD`, `KEY_ALIAS`,

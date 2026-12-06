@@ -40,7 +40,7 @@ Mister embebe su **propio servidor + SQLite** (mismo patrón que Almacén `shelf
 
 ## 2. Revisión de lo existente en `E:\samir\Mister`
 
-- Flutter 3.50.1 / Dart 3.14.0; paquete `mister` 1.0.0+1.
+- Flutter 3.50.1 / Dart 3.14.0; paquete `mister` 1.0.1+2.
 - `material_ui ^1.1.0`, `http`, `shared_preferences`, `provider`, `cupertino_icons`. Dev `flutter_lints`.
 - Todas las plataformas generadas; **un solo `main.dart`** (no hay `main_mobile`/`main_desktop`).
 - Código mínimo:
